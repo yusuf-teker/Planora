@@ -26,6 +26,7 @@ data class HealthLeaderboardEntryDto(
     val isPremium: Boolean = false,
     val isCurrentUser: Boolean = false,
     val isFollowedByMe: Boolean = false,
+    val followRequestStatus: String? = null,
     val score: Int = 0,
     val primaryValueLabel: String = "",
     val secondaryLabel: String = "",
@@ -96,17 +97,22 @@ object HealthLeaderboardService {
             val cached = globalCache[cacheKey]
             val nowMs = System.currentTimeMillis()
             if (cached != null && (nowMs - cached.computedAtMs) <= GLOBAL_CACHE_TTL_MS) {
-                val (followedIds, friendCount) = dbQuery {
+                val (followedIds, friendCount, outgoingRequests) = dbQuery {
                     val followed = FollowerEntity.find { FollowersTable.followerId eq currentUserId }
                         .map { it.followed.id.value }.toSet()
                     val followers = FollowerEntity.find { FollowersTable.followedId eq currentUserId }
                         .map { it.follower.id.value }.toSet()
-                    followed to (followed + followers).size
+                    val pendingReqs = FollowRequestEntity.find {
+                        (FollowRequestsTable.requesterId eq currentUserId) and
+                            (FollowRequestsTable.status eq "PENDING")
+                    }.associate { it.target.id.value to it.status }
+                    Triple(followed, (followed + followers).size, pendingReqs)
                 }
                 val personalized = cached.sortedEntries.map { entry ->
                     entry.copy(
                         isCurrentUser = entry.userId == currentUserId,
-                        isFollowedByMe = followedIds.contains(entry.userId)
+                        isFollowedByMe = followedIds.contains(entry.userId),
+                        followRequestStatus = outgoingRequests[entry.userId]
                     )
                 }
                 return HealthLeaderboardResponseDto(
@@ -141,6 +147,10 @@ object HealthLeaderboardService {
             val followerIds = FollowerEntity.find { FollowersTable.followedId eq currentUserId }
                 .map { it.follower.id.value }
                 .toSet()
+            val outgoingRequests = FollowRequestEntity.find {
+                (FollowRequestsTable.requesterId eq currentUserId) and
+                    (FollowRequestsTable.status eq "PENDING")
+            }.associate { it.target.id.value to it.status }
             val friendIds = followedIds + followerIds
 
             // Determine candidate users:
@@ -384,6 +394,7 @@ object HealthLeaderboardService {
                     isPremium = isUserPremium,
                     isCurrentUser = uid == currentUserId,
                     isFollowedByMe = followedIds.contains(uid),
+                    followRequestStatus = outgoingRequests[uid],
                     score = score,
                     primaryValueLabel = primaryLabel,
                     secondaryLabel = secondaryLabel,
@@ -415,7 +426,13 @@ object HealthLeaderboardService {
                     category = normalizedCategory,
                     startDate = startIso,
                     endDate = endIso,
-                    sortedEntries = sorted.map { it.copy(isCurrentUser = false, isFollowedByMe = false) },
+                    sortedEntries = sorted.map {
+                        it.copy(
+                            isCurrentUser = false,
+                            isFollowedByMe = false,
+                            followRequestStatus = null
+                        )
+                    },
                     computedAtMs = System.currentTimeMillis()
                 )
             }

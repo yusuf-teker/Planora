@@ -328,7 +328,12 @@ fun Route.userRoutes() {
                             val isFollowedByMe = FollowerEntity.find {
                                 (FollowersTable.followerId eq currentUserId) and (FollowersTable.followedId eq user.id.value)
                             }.count() > 0
-                            
+
+                            val followRequest = com.yusufteker.planora.server.database.tables.FollowRequestEntity.find {
+                                (com.yusufteker.planora.server.database.tables.FollowRequestsTable.requesterId eq currentUserId) and
+                                    (com.yusufteker.planora.server.database.tables.FollowRequestsTable.targetId eq user.id.value)
+                            }.firstOrNull()
+
                             val calendarAccess = CalendarAccessEntity.find {
                                 (CalendarAccessTable.requesterId eq currentUserId) and
                                 (CalendarAccessTable.granterId eq user.id.value)
@@ -342,6 +347,7 @@ fun Route.userRoutes() {
                                 followersCount = followersCount,
                                 followingCount = followingCount,
                                 isFollowedByMe = isFollowedByMe,
+                                followRequestStatus = followRequest?.status,
                                 avatarId = user.avatarId,
                                 postsCount = postsCount,
                                 calendarAccessStatus = calendarAccess?.status,

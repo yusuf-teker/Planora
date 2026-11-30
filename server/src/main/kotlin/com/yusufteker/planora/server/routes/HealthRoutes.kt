@@ -95,6 +95,8 @@ data class FriendWeightSummaryDto(
 data class FriendHealthProfileDto(
     val userId: Int,
     val isFriend: Boolean = false,
+    val isFollowedByMe: Boolean = false,
+    val followRequestStatus: String? = null,
     val weightSummary: FriendWeightSummaryDto? = null,
     val weeklyWorkoutCount: Int = 0,
     val weeklyCaloriesBurned: Int = 0,
@@ -945,19 +947,35 @@ fun Route.healthRoutes() {
 
                 val profile = dbQuery {
                     val targetUser = UserEntity.findById(targetUserId) ?: return@dbQuery null
+                    val isFollowedByMe = if (userId == targetUserId) {
+                        false
+                    } else {
+                        FollowersTable.selectAll().where {
+                            (FollowersTable.followerId eq userId) and (FollowersTable.followedId eq targetUserId)
+                        }.any()
+                    }
+                    val followRequestStatus = if (userId == targetUserId || isFollowedByMe) {
+                        null
+                    } else {
+                        FollowRequestEntity.find {
+                            (FollowRequestsTable.requesterId eq userId) and
+                                (FollowRequestsTable.targetId eq targetUserId)
+                        }.firstOrNull()?.status
+                    }
                     val hasFollowRelation = if (userId == targetUserId) {
                         true
                     } else {
-                        FollowersTable.selectAll().where {
-                            ((FollowersTable.followerId eq userId) and (FollowersTable.followedId eq targetUserId)) or
-                            ((FollowersTable.followerId eq targetUserId) and (FollowersTable.followedId eq userId))
+                        isFollowedByMe || FollowersTable.selectAll().where {
+                            (FollowersTable.followerId eq targetUserId) and (FollowersTable.followedId eq userId)
                         }.any()
                     }
 
                     if (!hasFollowRelation) {
                         return@dbQuery FriendHealthProfileDto(
                             userId = targetUser.id.value,
-                            isFriend = false
+                            isFriend = false,
+                            isFollowedByMe = false,
+                            followRequestStatus = followRequestStatus
                         )
                     }
 
@@ -1071,6 +1089,8 @@ fun Route.healthRoutes() {
                     FriendHealthProfileDto(
                         userId = targetUser.id.value,
                         isFriend = true,
+                        isFollowedByMe = isFollowedByMe,
+                        followRequestStatus = followRequestStatus,
                         weightSummary = weightSummary,
                         weeklyWorkoutCount = weeklyWorkouts.size,
                         weeklyCaloriesBurned = weeklyWorkouts.sumOf { it.caloriesBurned },
