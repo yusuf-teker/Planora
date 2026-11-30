@@ -152,3 +152,65 @@ object HealthHuaweiTokensTable : org.jetbrains.exposed.dao.id.IntIdTable("health
     val createdAt = timestamp("created_at")
     val updatedAt = long("updated_at")
 }
+
+/**
+ * HealthTrack Social Challenges Table (1v1 Duels & 2+ Group Challenges)
+ */
+object HealthChallengesTable : IdTable<String>("health_challenges") {
+    override val id: Column<EntityID<String>> = varchar("id", 36).entityId()
+    val creatorId = reference("creator_id", UsersTable)
+    val title = varchar("title", 120)
+    val type = varchar("type", 30) // WORKOUT_DAYS | CALORIE_LIMIT
+    val targetDaysPerWeek = integer("target_days_per_week")
+    val minWorkoutMinutes = integer("min_workout_minutes").default(20)
+    val calorieTolerancePercent = integer("calorie_tolerance_percent").default(5)
+    val durationWeeks = integer("duration_weeks").default(1)
+    val startDate = varchar("start_date", 10).nullable()
+    val endDate = varchar("end_date", 10).nullable()
+    val status = varchar("status", 20).default("PENDING").index()
+    val note = varchar("note", 250).nullable()
+    val winnerUserId = optReference("winner_user_id", UsersTable)
+    val isTie = bool("is_tie").default(false)
+    val createdAt = long("created_at")
+    val updatedAt = long("updated_at")
+
+    override val primaryKey = PrimaryKey(id)
+}
+
+/**
+ * HealthTrack Challenge Participants Table
+ */
+object HealthChallengeParticipantsTable : org.jetbrains.exposed.dao.id.IntIdTable("health_challenge_participants") {
+    val challengeId = reference("challenge_id", HealthChallengesTable).index()
+    val userId = reference("user_id", UsersTable).index()
+    val role = varchar("role", 20).default("INVITEE") // CREATOR | INVITEE
+    val inviteStatus = varchar("invite_status", 20).default("PENDING") // ACCEPTED | PENDING | DECLINED | LEFT
+    val roundPoints = integer("round_points").default(0)
+    val weekStars = integer("week_stars").default(0)
+    val totalQualifiedDays = integer("total_qualified_days").default(0)
+    val totalMetricValue = integer("total_metric_value").default(0)
+    val joinedAt = long("joined_at").nullable()
+    val respondedAt = long("responded_at").nullable()
+
+    init {
+        uniqueIndex(challengeId, userId)
+    }
+}
+
+/**
+ * HealthTrack Weekly Challenge Rounds Table (settled every 7 days)
+ */
+object HealthChallengeRoundsTable : org.jetbrains.exposed.dao.id.IntIdTable("health_challenge_rounds") {
+    val challengeId = reference("challenge_id", HealthChallengesTable).index()
+    val roundNumber = integer("round_number")
+    val startDate = varchar("start_date", 10)
+    val endDate = varchar("end_date", 10)
+    val status = varchar("status", 20).default("ACTIVE") // ACTIVE | COMPLETED
+    val starUserId = optReference("star_user_id", UsersTable)
+    val resultsJson = text("results_json").default("[]")
+    val completedAt = long("completed_at").nullable()
+
+    init {
+        uniqueIndex(challengeId, roundNumber)
+    }
+}

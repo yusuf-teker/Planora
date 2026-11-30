@@ -3,13 +3,16 @@ package com.yusufteker.planora.server.routes
 import com.yusufteker.planora.server.database.DatabaseFactory.dbQuery
 import com.yusufteker.planora.server.database.tables.*
 import com.yusufteker.planora.server.plugins.AI_RATE_LIMIT
+import com.yusufteker.planora.server.service.CreateChallengeRequestDto
 import com.yusufteker.planora.server.service.FcmService
 import com.yusufteker.planora.server.service.HealthAiQuotaDto
 import com.yusufteker.planora.server.service.HealthAiQuotaExceededException
 import com.yusufteker.planora.server.service.HealthAiService
+import com.yusufteker.planora.server.service.HealthChallengeService
 import com.yusufteker.planora.server.service.HealthLeaderboardService
 import com.yusufteker.planora.server.service.HuaweiAuthUrlResponse
 import com.yusufteker.planora.server.service.HuaweiHealthService
+import com.yusufteker.planora.server.service.RespondChallengeRequestDto
 import com.yusufteker.planora.shared.api.TaskStatus
 import com.yusufteker.planora.shared.api.TaskType
 import com.yusufteker.planora.shared.api.TaskVisibility
@@ -1142,6 +1145,95 @@ fun Route.healthRoutes() {
                     ?: return@delete call.respond(HttpStatusCode.Unauthorized)
                 HuaweiHealthService.disconnect(userId)
                 call.respond(HttpStatusCode.OK, mapOf("disconnected" to true))
+            }
+
+            // --- Social Challenges (1v1 Duels & 2+ Group Challenges) ---
+            get("/challenges") {
+                val userId = call.principal<JWTPrincipal>()?.payload?.getClaim("userId")?.asInt()
+                    ?: return@get call.respond(HttpStatusCode.Unauthorized)
+                val overview = HealthChallengeService.getOverview(userId)
+                call.respond(HttpStatusCode.OK, overview)
+            }
+
+            post("/challenges") {
+                val userId = call.principal<JWTPrincipal>()?.payload?.getClaim("userId")?.asInt()
+                    ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                val request = call.receive<CreateChallengeRequestDto>()
+                try {
+                    val created = HealthChallengeService.createChallenge(userId, request)
+                    call.respond(HttpStatusCode.Created, created)
+                } catch (e: IllegalArgumentException) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to (e.message ?: "Geçersiz istek")))
+                } catch (e: NoSuchElementException) {
+                    call.respond(HttpStatusCode.NotFound, mapOf("error" to (e.message ?: "Bulunamadı")))
+                }
+            }
+
+            get("/challenges/{id}") {
+                val userId = call.principal<JWTPrincipal>()?.payload?.getClaim("userId")?.asInt()
+                    ?: return@get call.respond(HttpStatusCode.Unauthorized)
+                val challengeId = call.parameters["id"]
+                    ?: return@get call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Challenge ID eksik"))
+                try {
+                    val detail = HealthChallengeService.getChallengeDetail(userId, challengeId)
+                    call.respond(HttpStatusCode.OK, detail)
+                } catch (e: NoSuchElementException) {
+                    call.respond(HttpStatusCode.NotFound, mapOf("error" to (e.message ?: "Challenge bulunamadı")))
+                } catch (e: IllegalArgumentException) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to (e.message ?: "Erişim hatası")))
+                }
+            }
+
+            post("/challenges/{id}/respond") {
+                val userId = call.principal<JWTPrincipal>()?.payload?.getClaim("userId")?.asInt()
+                    ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                val challengeId = call.parameters["id"]
+                    ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Challenge ID eksik"))
+                val request = call.receive<RespondChallengeRequestDto>()
+                try {
+                    val updated = HealthChallengeService.respondToInvite(userId, challengeId, request.accept)
+                    call.respond(HttpStatusCode.OK, updated)
+                } catch (e: NoSuchElementException) {
+                    call.respond(HttpStatusCode.NotFound, mapOf("error" to (e.message ?: "Challenge bulunamadı")))
+                } catch (e: IllegalStateException) {
+                    call.respond(HttpStatusCode.Conflict, mapOf("error" to (e.message ?: "Durum hatası")))
+                } catch (e: IllegalArgumentException) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to (e.message ?: "Geçersiz işlem")))
+                }
+            }
+
+            post("/challenges/{id}/leave") {
+                val userId = call.principal<JWTPrincipal>()?.payload?.getClaim("userId")?.asInt()
+                    ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                val challengeId = call.parameters["id"]
+                    ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Challenge ID eksik"))
+                try {
+                    HealthChallengeService.leaveOrCancelChallenge(userId, challengeId)
+                    call.respond(HttpStatusCode.OK, mapOf("left" to true))
+                } catch (e: NoSuchElementException) {
+                    call.respond(HttpStatusCode.NotFound, mapOf("error" to (e.message ?: "Challenge bulunamadı")))
+                } catch (e: IllegalStateException) {
+                    call.respond(HttpStatusCode.Conflict, mapOf("error" to (e.message ?: "Durum hatası")))
+                } catch (e: IllegalArgumentException) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to (e.message ?: "Geçersiz işlem")))
+                }
+            }
+
+            post("/challenges/{id}/nudge") {
+                val userId = call.principal<JWTPrincipal>()?.payload?.getClaim("userId")?.asInt()
+                    ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                val challengeId = call.parameters["id"]
+                    ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Challenge ID eksik"))
+                try {
+                    val res = HealthChallengeService.nudgeParticipants(userId, challengeId)
+                    call.respond(HttpStatusCode.OK, res)
+                } catch (e: NoSuchElementException) {
+                    call.respond(HttpStatusCode.NotFound, mapOf("error" to (e.message ?: "Challenge bulunamadı")))
+                } catch (e: IllegalStateException) {
+                    call.respond(HttpStatusCode.Conflict, mapOf("error" to (e.message ?: "Durum hatası")))
+                } catch (e: IllegalArgumentException) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to (e.message ?: "Geçersiz işlem")))
+                }
             }
         }
     }
