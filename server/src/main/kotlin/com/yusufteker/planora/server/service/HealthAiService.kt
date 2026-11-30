@@ -52,6 +52,7 @@ data class FoodAiAnalysisResponse(
 
 @Serializable
 data class WorkoutAiAnalysisResponse(
+    val title: String = "",
     val summary: String = "",
     val caloriesBurned: Int = 0,
     val durationMinutes: Int = 0,
@@ -255,11 +256,13 @@ object HealthAiService {
         1. Egzersiz türlerini ve sürelerini metinden çıkar (Örn: "30 dk koşu, 20 dk ağırlık" -> 50 dakika).
         2. Kullanıcının kilosuna ve MET değerlerine göre yakılan tahmini toplam kaloriyi (kcal) hesapla.
         3. durationMinutes: Toplam süre (dakika, tam sayı).
-        4. summary: Yapılan sporu özetleyen ve performansı tebrik eden 1-2 cümlelik Türkçe metin.
-        5. disclaimer: "Yakılan kalori kullanıcının kilosuna ve aktivite yoğunluğuna göre tahmini olarak hesaplanmıştır."
+        4. title: Kullanıcının yazdığı dağınık/uzun metni aynen kopyalamadan aktiviteyi özetleyen, düzgün imlalı kısa ve net başlık (en fazla ~40 karakter; örn: "30 dk Koşu & 20 dk Ağırlık", "45 dk Tempolu Yürüyüş", "60 dk Halı Saha Futbol").
+        5. summary: Yapılan sporu özetleyen ve performansı tebrik eden 1-2 cümlelik Türkçe metin.
+        6. disclaimer: "Yakılan kalori kullanıcının kilosuna ve aktivite türüne göre tahmini olarak hesaplanmıştır."
         
         SADECE VE SADECE aşağıdaki JSON şemasına uygun geçerli bir JSON objesi döndür:
         {
+          "title": "60 dk Koşu & Ağırlık",
           "summary": "Tebrikler, harika bir antrenman!",
           "caloriesBurned": 450,
           "durationMinutes": 60,

@@ -32,7 +32,10 @@ import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
+import kotlin.math.round
 
 @Serializable
 data class HealthCheckResponse(
@@ -61,6 +64,43 @@ data class HealthAiErrorResponse(
     val error: String,
     val code: String = "AI_ERROR",
     val quota: HealthAiQuotaDto? = null
+)
+
+@Serializable
+data class FriendWorkoutActivityDto(
+    val id: String,
+    val date: String,
+    val rawText: String,
+    val sportType: String,
+    val caloriesBurned: Int = 0,
+    val durationMinutes: Int = 0
+)
+
+@Serializable
+data class FriendWeightPointDto(
+    val date: String,
+    val weightKg: Double
+)
+
+@Serializable
+data class FriendWeightSummaryDto(
+    val latestWeightKg: Double? = null,
+    val latestWeightDate: String? = null,
+    val targetWeightKg: Double? = null,
+    val changeLast30DaysKg: Double? = null,
+    val recentWeights: List<FriendWeightPointDto> = emptyList()
+)
+
+@Serializable
+data class FriendHealthProfileDto(
+    val userId: Int,
+    val isFriend: Boolean = false,
+    val weightSummary: FriendWeightSummaryDto? = null,
+    val weeklyWorkoutCount: Int = 0,
+    val weeklyCaloriesBurned: Int = 0,
+    val weeklyDurationMinutes: Int = 0,
+    val streakDays: Int = 0,
+    val recentActivities: List<FriendWorkoutActivityDto> = emptyList()
 )
 
 // Sync DTOs
@@ -454,7 +494,8 @@ fun Route.healthRoutes() {
 
                         val isStepSummary = w.id.endsWith("_steps") ||
                             w.rawText.contains("Adım • Günlük Hareket", ignoreCase = true) ||
-                            w.rawText.contains("Steps • Daily Movement", ignoreCase = true)
+                            w.rawText.contains("Steps • Daily Movement", ignoreCase = true) ||
+                            w.rawText.contains("Steps • Daily Activity", ignoreCase = true)
 
                         if (existing == null) {
                             HealthWorkoutsTable.insert {
@@ -894,6 +935,156 @@ fun Route.healthRoutes() {
                     }
                 }
                 call.respond(HttpStatusCode.OK, mapOf("targetUserId" to targetUserId, "isMuted" to isNowMuted))
+            }
+
+            get("/friends/{targetUserId}/profile") {
+                val userId = call.principal<JWTPrincipal>()?.payload?.getClaim("userId")?.asInt()
+                    ?: return@get call.respond(HttpStatusCode.Unauthorized)
+                val targetUserId = call.parameters["targetUserId"]?.toIntOrNull()
+                    ?: return@get call.respond(HttpStatusCode.BadRequest, "Invalid target user ID")
+
+                val profile = dbQuery {
+                    val targetUser = UserEntity.findById(targetUserId) ?: return@dbQuery null
+                    val hasFollowRelation = if (userId == targetUserId) {
+                        true
+                    } else {
+                        FollowersTable.selectAll().where {
+                            ((FollowersTable.followerId eq userId) and (FollowersTable.followedId eq targetUserId)) or
+                            ((FollowersTable.followerId eq targetUserId) and (FollowersTable.followedId eq userId))
+                        }.any()
+                    }
+
+                    if (!hasFollowRelation) {
+                        return@dbQuery FriendHealthProfileDto(
+                            userId = targetUser.id.value,
+                            isFriend = false
+                        )
+                    }
+
+                    val today = LocalDate.now(ZoneId.of("Europe/Istanbul"))
+                    val todayStr = today.toString()
+                    val sevenDaysAgoStr = today.minusDays(6).toString()
+                    val thirtyDaysAgoStr = today.minusDays(30).toString()
+
+                    // Deduplicate weight logs per date (latest updatedAt wins)
+                    data class WeightRow(
+                        val date: String,
+                        val weightKg: Double,
+                        val targetWeightKg: Double?
+                    )
+                    val dedupedWeights = HealthWeightsTable.selectAll()
+                        .where {
+                            (HealthWeightsTable.userId eq targetUserId) and
+                            (HealthWeightsTable.isDeleted eq false)
+                        }
+                        .orderBy(HealthWeightsTable.date to SortOrder.DESC, HealthWeightsTable.updatedAt to SortOrder.DESC)
+                        .map {
+                            WeightRow(
+                                date = it[HealthWeightsTable.date],
+                                weightKg = it[HealthWeightsTable.weightKg],
+                                targetWeightKg = it[HealthWeightsTable.targetWeightKg]
+                            )
+                        }
+                        .distinctBy { it.date }
+
+                    val latestWeight = dedupedWeights.firstOrNull()
+                    val targetWeightKg = dedupedWeights.firstOrNull { it.targetWeightKg != null }?.targetWeightKg
+                    val baselineWeight = dedupedWeights.firstOrNull { it.date <= thirtyDaysAgoStr }
+                        ?: dedupedWeights.lastOrNull()?.takeIf { it.date != latestWeight?.date }
+                    val changeLast30DaysKg = if (latestWeight != null && baselineWeight != null) {
+                        round((latestWeight.weightKg - baselineWeight.weightKg) * 10.0) / 10.0
+                    } else {
+                        null
+                    }
+                    val weightSummary = if (latestWeight != null || targetWeightKg != null) {
+                        FriendWeightSummaryDto(
+                            latestWeightKg = latestWeight?.weightKg,
+                            latestWeightDate = latestWeight?.date,
+                            targetWeightKg = targetWeightKg,
+                            changeLast30DaysKg = changeLast30DaysKg,
+                            recentWeights = dedupedWeights
+                                .take(14)
+                                .reversed()
+                                .map { FriendWeightPointDto(date = it.date, weightKg = it.weightKg) }
+                        )
+                    } else {
+                        null
+                    }
+
+                    // Load non-step workout logs
+                    data class WorkoutRow(
+                        val id: String,
+                        val date: String,
+                        val rawText: String,
+                        val caloriesBurned: Int,
+                        val durationMinutes: Int
+                    )
+                    val explicitWorkouts = HealthWorkoutsTable.selectAll()
+                        .where {
+                            (HealthWorkoutsTable.userId eq targetUserId) and
+                            (HealthWorkoutsTable.isDeleted eq false)
+                        }
+                        .orderBy(HealthWorkoutsTable.date to SortOrder.DESC, HealthWorkoutsTable.updatedAt to SortOrder.DESC)
+                        .map {
+                            WorkoutRow(
+                                id = it[HealthWorkoutsTable.id].value,
+                                date = it[HealthWorkoutsTable.date],
+                                rawText = it[HealthWorkoutsTable.rawText],
+                                caloriesBurned = it[HealthWorkoutsTable.caloriesBurned],
+                                durationMinutes = it[HealthWorkoutsTable.durationMinutes]
+                            )
+                        }
+                        .filterNot { w ->
+                            w.id.endsWith("_steps") ||
+                                w.id.contains("daily_steps", ignoreCase = true) ||
+                                w.rawText.contains("Adım • Günlük Hareket", ignoreCase = true) ||
+                                w.rawText.contains("Steps • Daily Movement", ignoreCase = true) ||
+                                w.rawText.contains("Steps • Daily Activity", ignoreCase = true)
+                        }
+
+                    val weeklyWorkouts = explicitWorkouts.filter { it.date >= sevenDaysAgoStr && it.date <= todayStr }
+                    val activeDates = explicitWorkouts.map { it.date }.toHashSet()
+                    var streakDays = 0
+                    var cursorDate = if (activeDates.contains(todayStr)) {
+                        today
+                    } else if (activeDates.contains(today.minusDays(1).toString())) {
+                        today.minusDays(1)
+                    } else {
+                        null
+                    }
+                    while (cursorDate != null && activeDates.contains(cursorDate.toString())) {
+                        streakDays++
+                        cursorDate = cursorDate.minusDays(1)
+                    }
+
+                    val recentActivities = explicitWorkouts.take(10).map { w ->
+                        FriendWorkoutActivityDto(
+                            id = w.id,
+                            date = w.date,
+                            rawText = w.rawText,
+                            sportType = detectWorkoutSportDisplay(w.rawText).sportKey,
+                            caloriesBurned = w.caloriesBurned,
+                            durationMinutes = w.durationMinutes
+                        )
+                    }
+
+                    FriendHealthProfileDto(
+                        userId = targetUser.id.value,
+                        isFriend = true,
+                        weightSummary = weightSummary,
+                        weeklyWorkoutCount = weeklyWorkouts.size,
+                        weeklyCaloriesBurned = weeklyWorkouts.sumOf { it.caloriesBurned },
+                        weeklyDurationMinutes = weeklyWorkouts.sumOf { it.durationMinutes },
+                        streakDays = streakDays,
+                        recentActivities = recentActivities
+                    )
+                }
+
+                if (profile == null) {
+                    call.respond(HttpStatusCode.NotFound, "User not found")
+                } else {
+                    call.respond(HttpStatusCode.OK, profile)
+                }
             }
 
             // --- Huawei Health Service Kit Cloud Integration ---
