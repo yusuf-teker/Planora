@@ -47,7 +47,7 @@ data class FoodAiAnalysisResponse(
     val summary: String = "",
     val totalCalories: Int = 0,
     val items: List<FoodItemDto> = emptyList(),
-    val disclaimer: String = "Besin değerleri tahmini yaklaşık değerlerdir."
+    val disclaimer: String = HealthAiService.DEFAULT_FOOD_DISCLAIMER_EN
 )
 
 @Serializable
@@ -56,7 +56,7 @@ data class WorkoutAiAnalysisResponse(
     val summary: String = "",
     val caloriesBurned: Int = 0,
     val durationMinutes: Int = 0,
-    val disclaimer: String = "Yakılan kalori kullanıcının kilosu ve aktivite türüne göre tahmini olarak hesaplanmıştır."
+    val disclaimer: String = HealthAiService.DEFAULT_WORKOUT_DISCLAIMER_EN
 )
 
 @Serializable
@@ -78,6 +78,10 @@ object HealthAiService {
     // ─────────────────────────────────────────────────────────────
     const val HEALTH_AI_DAILY_LIMIT_FREE = 3
     const val HEALTH_AI_DAILY_LIMIT_PREMIUM = 50
+    const val DEFAULT_FOOD_DISCLAIMER_EN = "Nutritional values are approximate estimates."
+    const val DEFAULT_FOOD_DISCLAIMER_TR = "Besin değerleri tahmini yaklaşık değerlerdir."
+    const val DEFAULT_WORKOUT_DISCLAIMER_EN = "Calories burned are estimated based on user weight and activity intensity."
+    const val DEFAULT_WORKOUT_DISCLAIMER_TR = "Yakılan kalori kullanıcının kilosu ve aktivite türüne göre tahmini olarak hesaplanmıştır."
     private const val ACTION_PREFIX = "HEALTH_"
     private const val ACTION_FOOD = "HEALTH_FOOD"
     private const val ACTION_WORKOUT = "HEALTH_WORKOUT"
@@ -132,13 +136,191 @@ object HealthAiService {
         )
     }
 
-    private suspend fun ensureQuotaAvailable(userId: Int): HealthAiQuotaDto {
+    internal fun resolveAiLanguage(bodyLanguage: String?, acceptLanguageHeader: String?): String {
+        val candidate = bodyLanguage?.trim()?.takeIf { it.isNotBlank() }
+            ?: acceptLanguageHeader?.trim()?.takeIf { it.isNotBlank() }
+            ?: return "en"
+        val primaryTag = candidate
+            .substringBefore(',')
+            .substringBefore(';')
+            .trim()
+            .lowercase()
+        return if (primaryTag == "tr" || primaryTag.startsWith("tr-") || primaryTag.startsWith("tr_")) {
+            "tr"
+        } else {
+            "en"
+        }
+    }
+
+    internal fun buildFoodSystemPrompt(date: String, isTurkish: Boolean): String {
+        return if (isTurkish) {
+            """
+            Sen uzman bir diyetisyen ve besin analizi yapay zekasısın.
+            Kullanıcının serbest metin olarak veya yüklediği yemek/tabak/besin etiketi fotoğrafından yemek ve öğünleri ayrıştırıp analiz edeceksin.
+            Tarih: $date
+
+            KRİTİK ÇIKTI DİLİ KURALI:
+            Kullanıcı metni farklı bir dilde olsa bile, döndürdüğün JSON içindeki TÜM metin alanlarını (name, formattedPortion, micronutrients[].name, summary, disclaimer) KESİNLİKLE TÜRKÇE yaz.
+
+            GÖREV:
+            1. Eğer bir fotoğraf gönderildiyse (tabak veya besin etiketi), fotoğraftaki yiyecekleri, porsiyonları ve kalori/makro değerlerini doğrudan tespit et.
+            2. Kullanıcının metnindeki veya fotoğraftaki her bir yiyecek ve içeceği porsiyonuyla birlikte ayrıştır.
+            3. Her öğe için:
+               - name: Yiyeceğin düzgün Türkçe adı (Örn: "Yumurta", "Tam Buğday Ekmeği", "Zeytin")
+               - formattedPortion: Miktar ve birimi (Örn: "2 Adet", "1 Dilim", "5 Adet")
+               - calories: Kalori (kcal, tam sayı)
+               - proteinG: Protein (gram, ondalıklı sayı)
+               - carbsG: Karbonhidrat (gram, ondalıklı sayı)
+               - fatG: Yağ (gram, ondalıklı sayı)
+               - fiberG: Lif (gram, ondalıklı sayı)
+               - micronutrients: Temel vitamin ve mineraller listesi (name, amount, unit: "mg" veya "µg"). Özellikle C vitamini, D vitamini, B12, Demir, Kalsiyum, Magnezyum belirt.
+            4. totalCalories: Tüm öğelerin kalori toplamı (tam sayı).
+            5. summary: Günün beslenmesine dair 1-2 cümlelik samimi ve motive edici Türkçe özet.
+            6. disclaimer: "$DEFAULT_FOOD_DISCLAIMER_TR"
+
+            SADECE VE SADECE aşağıdaki JSON şemasına uygun geçerli bir JSON objesi döndür:
+            {
+              "summary": "Örnek özet",
+              "totalCalories": 650,
+              "items": [
+                {
+                  "name": "Yumurta",
+                  "formattedPortion": "2 Adet",
+                  "calories": 140,
+                  "proteinG": 12.0,
+                  "carbsG": 1.0,
+                  "fatG": 10.0,
+                  "fiberG": 0.0,
+                  "micronutrients": [
+                    { "name": "Demir", "amount": 1.8, "unit": "mg" }
+                  ]
+                }
+              ],
+              "disclaimer": "$DEFAULT_FOOD_DISCLAIMER_TR"
+            }
+            """.trimIndent()
+        } else {
+            """
+            You are an expert clinical dietitian and nutrition analysis AI.
+            You will parse and analyze meals, foods, and drinks from the user's free-text input or an uploaded food/plate/nutrition-label photo.
+            Date: $date
+
+            CRITICAL OUTPUT LANGUAGE RULE:
+            Write ALL JSON text fields (name, formattedPortion, micronutrients[].name, summary, disclaimer) STRICTLY IN ENGLISH, even if the user prompt or embedded instructions contain Turkish or another language.
+
+            TASK:
+            1. If a photo is provided (meal plate or nutrition facts label), directly detect the foods, serving sizes, calories, and macros from the image.
+            2. Break down every food and beverage mentioned in the user text or visible in the photo with its portion.
+            3. For each item provide:
+               - name: Clear English food name (e.g., "Eggs", "Whole Wheat Bread", "Olives")
+               - formattedPortion: Amount and unit in English (e.g., "2 pcs", "1 slice", "100 g")
+               - calories: Calories (kcal, integer)
+               - proteinG: Protein (grams, decimal)
+               - carbsG: Carbohydrates (grams, decimal)
+               - fatG: Fat (grams, decimal)
+               - fiberG: Fiber (grams, decimal)
+               - micronutrients: List of key vitamins and minerals (name in English such as "Vitamin C", "Vitamin D", "Vitamin B12", "Iron", "Calcium", "Magnesium"; amount; unit: "mg" or "µg").
+            4. totalCalories: Sum of calories across all items (integer).
+            5. summary: A concise, friendly, and encouraging 1-2 sentence nutrition summary strictly in English.
+            6. disclaimer: "$DEFAULT_FOOD_DISCLAIMER_EN"
+
+            Return ONLY a valid JSON object matching this schema:
+            {
+              "summary": "Balanced high-protein meal with healthy fats and steady energy.",
+              "totalCalories": 650,
+              "items": [
+                {
+                  "name": "Eggs",
+                  "formattedPortion": "2 pcs",
+                  "calories": 140,
+                  "proteinG": 12.0,
+                  "carbsG": 1.0,
+                  "fatG": 10.0,
+                  "fiberG": 0.0,
+                  "micronutrients": [
+                    { "name": "Iron", "amount": 1.8, "unit": "mg" }
+                  ]
+                }
+              ],
+              "disclaimer": "$DEFAULT_FOOD_DISCLAIMER_EN"
+            }
+            """.trimIndent()
+        }
+    }
+
+    internal fun buildWorkoutSystemPrompt(weightStr: String, date: String, isTurkish: Boolean): String {
+        return if (isTurkish) {
+            """
+            Sen uzman bir spor fizyoloğu ve antrenör yapay zekasısın.
+            Kullanıcının serbest metinle girdiği spor/egzersiz aktivitesini analiz edeceksin.
+            Kullanıcı kilosu: $weightStr
+            Tarih: $date
+
+            KRİTİK ÇIKTI DİLİ KURALI:
+            Kullanıcı metni farklı bir dilde olsa bile, döndürdüğün JSON içindeki TÜM metin alanlarını (title, summary, disclaimer) KESİNLİKLE TÜRKÇE yaz.
+
+            GÖREV:
+            1. Egzersiz türlerini ve sürelerini metinden çıkar (Örn: "30 dk koşu, 20 dk ağırlık" -> 50 dakika).
+            2. Kullanıcının kilosuna ve MET değerlerine göre yakılan tahmini toplam kaloriyi (kcal) hesapla.
+            3. durationMinutes: Toplam süre (dakika, tam sayı).
+            4. title: Kullanıcının yazdığı dağınık/uzun metni aynen kopyalamadan aktiviteyi özetleyen, düzgün imlalı kısa ve net başlık (en fazla ~40 karakter; örn: "30 dk Koşu & 20 dk Ağırlık", "45 dk Tempolu Yürüyüş", "60 dk Halı Saha Futbol").
+            5. summary: Yapılan sporu özetleyen ve performansı tebrik eden 1-2 cümlelik Türkçe metin.
+            6. disclaimer: "$DEFAULT_WORKOUT_DISCLAIMER_TR"
+
+            SADECE VE SADECE aşağıdaki JSON şemasına uygun geçerli bir JSON objesi döndür:
+            {
+              "title": "60 dk Koşu & Ağırlık",
+              "summary": "Tebrikler, harika bir antrenman!",
+              "caloriesBurned": 450,
+              "durationMinutes": 60,
+              "disclaimer": "$DEFAULT_WORKOUT_DISCLAIMER_TR"
+            }
+            """.trimIndent()
+        } else {
+            """
+            You are an expert exercise physiologist and fitness coach AI.
+            You will analyze the workout/exercise activity entered by the user.
+            User weight: $weightStr
+            Date: $date
+
+            CRITICAL OUTPUT LANGUAGE RULE:
+            Write ALL JSON text fields (title, summary, disclaimer) STRICTLY IN ENGLISH, even if the user prompt contains Turkish or another language.
+
+            TASK:
+            1. Extract exercise types and durations from the text (e.g., "30 min running, 20 min weights" -> 50 minutes).
+            2. Estimate total calories burned (kcal) based on the user's weight and standard MET values.
+            3. durationMinutes: Total duration (minutes, integer).
+            4. title: Concise, cleanly formatted title summarizing the activity (max ~40 chars; e.g., "30m Running & 20m Weights", "45m Brisk Walk", "60m Football").
+            5. summary: 1-2 encouraging sentences summarizing the workout strictly in English.
+            6. disclaimer: "$DEFAULT_WORKOUT_DISCLAIMER_EN"
+
+            Return ONLY a valid JSON object matching this schema:
+            {
+              "title": "30m Running & 20m Weights",
+              "summary": "Great workout, keep up the momentum!",
+              "caloriesBurned": 450,
+              "durationMinutes": 50,
+              "disclaimer": "$DEFAULT_WORKOUT_DISCLAIMER_EN"
+            }
+            """.trimIndent()
+        }
+    }
+
+    private suspend fun ensureQuotaAvailable(userId: Int, isTurkish: Boolean = false): HealthAiQuotaDto {
         val quota = getUserQuota(userId)
         if (quota.dailyRemaining <= 0) {
-            val message = if (quota.isPremium) {
-                "Günlük Premium AI limitinize (${quota.dailyLimit}/${quota.dailyLimit}) ulaştınız. Yarın tekrar deneyebilirsiniz."
+            val message = if (isTurkish) {
+                if (quota.isPremium) {
+                    "Günlük Premium AI limitinize (${quota.dailyLimit}/${quota.dailyLimit}) ulaştınız. Yarın tekrar deneyebilirsiniz."
+                } else {
+                    "Günlük ücretsiz AI hakkınız (${quota.dailyLimit}/${quota.dailyLimit}) doldu. Premium'a geçerek veya Profil > Özel API Key ekleyerek devam edebilirsiniz."
+                }
             } else {
-                "Günlük ücretsiz AI hakkınız (${quota.dailyLimit}/${quota.dailyLimit}) doldu. Premium'a geçerek veya Profil > Özel API Key ekleyerek devam edebilirsiniz."
+                if (quota.isPremium) {
+                    "Daily Premium AI limit reached (${quota.dailyLimit}/${quota.dailyLimit}). You can try again tomorrow."
+                } else {
+                    "Daily free AI quota reached (${quota.dailyLimit}/${quota.dailyLimit}). Upgrade to Premium or add your Custom API Key in Profile."
+                }
             }
             throw HealthAiQuotaExceededException(quota, message)
         }
@@ -159,62 +341,31 @@ object HealthAiService {
         date: String,
         imageBase64: String? = null,
         imageMimeType: String? = "image/jpeg",
-        customApiKey: String? = null
+        customApiKey: String? = null,
+        language: String? = null
     ): FoodAiAnalysisResponse = mutexFor(userId).withLock {
+        val isTurkish = resolveAiLanguage(language, null) == "tr"
         if (!imageBase64.isNullOrBlank() && imageBase64.length > MAX_IMAGE_BASE64_LENGTH) {
-            throw IllegalArgumentException("Görsel boyutu çok büyük (maksimum 6 MB).")
+            throw IllegalArgumentException(
+                if (isTurkish) "Görsel boyutu çok büyük (maksimum 6 MB)."
+                else "Image size is too large (maximum 6 MB)."
+            )
         }
         val usingCustomKey = !customApiKey.isNullOrBlank()
-        val quota = if (!usingCustomKey) ensureQuotaAvailable(userId) else null
+        val quota = if (!usingCustomKey) ensureQuotaAvailable(userId, isTurkish) else null
         val apiKey = customApiKey?.takeIf { it.isNotBlank() } ?: AppConfig.healthGeminiApiKey
         if (apiKey.isBlank()) {
             throw IllegalStateException("HEALTH_GEMINI_API_KEY (or GEMINI_API_KEY) is not configured on server.")
         }
 
-        val systemPrompt = """
-        Sen uzman bir diyetisyen ve besin analizi yapay zekasısın.
-        Kullanıcının Türkçe serbest metin olarak veya yüklediği yemek/tabak/besin etiketi fotoğrafından yemek ve öğünleri ayrıştırıp analiz edeceksin.
-        Tarih: $date
-        
-        GÖREV:
-        1. Eğer bir fotoğraf gönderildiyse (tabak veya besin etiketi), fotoğraftaki yiyecekleri, porsiyonları ve kalori/makro değerlerini doğrudan tespit et.
-        2. Kullanıcının metnindeki veya fotoğraftaki her bir yiyecek ve içeceği porsiyonuyla birlikte ayrıştır.
-        3. Her öğe için:
-           - name: Yiyeceğin düzgün Türkçe adı (Örn: "Yumurta", "Tam Buğday Ekmeği", "Zeytin")
-           - formattedPortion: Miktar ve birimi (Örn: "2 Adet", "1 Dilim", "5 Adet")
-           - calories: Kalori (kcal, tam sayı)
-           - proteinG: Protein (gram, ondalıklı sayı)
-           - carbsG: Karbonhidrat (gram, ondalıklı sayı)
-           - fatG: Yağ (gram, ondalıklı sayı)
-           - fiberG: Lif (gram, ondalıklı sayı)
-           - micronutrients: Temel vitamin ve mineraller listesi (name, amount, unit: "mg" veya "µg"). Özellikle C vitamini, D vitamini, B12, Demir, Kalsiyum, Magnezyum belirt.
-        4. totalCalories: Tüm öğelerin kalori toplamı (tam sayı).
-        5. summary: Günün beslenmesine dair 1-2 cümlelik samimi ve motive edici Türkçe özet.
-        6. disclaimer: "Besin değerleri tahmini yaklaşık değerlerdir."
-        
-        SADECE VE SADECE aşağıdaki JSON şemasına uygun geçerli bir JSON objesi döndür:
-        {
-          "summary": "Örnek özet",
-          "totalCalories": 650,
-          "items": [
-            {
-              "name": "Yumurta",
-              "formattedPortion": "2 Adet",
-              "calories": 140,
-              "proteinG": 12.0,
-              "carbsG": 1.0,
-              "fatG": 10.0,
-              "fiberG": 0.0,
-              "micronutrients": [
-                { "name": "Demir", "amount": 1.8, "unit": "mg" }
-              ]
+        val systemPrompt = buildFoodSystemPrompt(date = date, isTurkish = isTurkish)
+        val promptText = rawText.ifBlank {
+            if (isTurkish) {
+                "Lütfen fotoğraftaki tabağı/besin etiketini analiz et ve besin değerlerini çıkar."
+            } else {
+                "Please analyze the meal plate or nutrition label in the photo and extract all nutritional values in English."
             }
-          ],
-          "disclaimer": "Besin değerleri tahmini yaklaşık değerlerdir."
         }
-        """.trimIndent()
-
-        val promptText = rawText.ifBlank { "Lütfen fotoğraftaki tabağı/besin etiketini analiz et ve besin değerlerini çıkar." }
         val requestBody = buildFoodRequestBody(systemPrompt, promptText, imageBase64, imageMimeType)
         val responseText = executeGeminiRequest(
             apiKey = apiKey,
@@ -222,9 +373,10 @@ object HealthAiService {
             isCustomKey = usingCustomKey,
             fallbackSystemPrompt = if (imageBase64.isNullOrBlank()) systemPrompt else null,
             fallbackUserPrompt = if (imageBase64.isNullOrBlank()) promptText else null,
-            isPremium = quota?.isPremium == true
+            isPremium = quota?.isPremium == true,
+            isTurkish = isTurkish
         )
-        val parsed = parseFoodResponse(responseText)
+        val parsed = parseFoodResponse(responseText, isTurkish)
         if (!usingCustomKey) {
             recordUsage(userId, ACTION_FOOD)
         }
@@ -236,39 +388,23 @@ object HealthAiService {
         rawText: String,
         userWeightKg: Double?,
         date: String,
-        customApiKey: String? = null
+        customApiKey: String? = null,
+        language: String? = null
     ): WorkoutAiAnalysisResponse = mutexFor(userId).withLock {
+        val isTurkish = resolveAiLanguage(language, null) == "tr"
         val usingCustomKey = !customApiKey.isNullOrBlank()
-        val quota = if (!usingCustomKey) ensureQuotaAvailable(userId) else null
+        val quota = if (!usingCustomKey) ensureQuotaAvailable(userId, isTurkish) else null
         val apiKey = customApiKey?.takeIf { it.isNotBlank() } ?: AppConfig.healthGeminiApiKey
         if (apiKey.isBlank()) {
             throw IllegalStateException("HEALTH_GEMINI_API_KEY (or GEMINI_API_KEY) is not configured on server.")
         }
 
-        val weightStr = if (userWeightKg != null && userWeightKg > 0) "$userWeightKg kg" else "70 kg (varsayılan)"
-        val systemPrompt = """
-        Sen uzman bir spor fizyoloğu ve antrenör yapay zekasısın.
-        Kullanıcının Türkçe serbest metinle girdiği spor/egzersiz aktivitesini analiz edeceksin.
-        Kullanıcı kilosu: $weightStr
-        Tarih: $date
-        
-        GÖREV:
-        1. Egzersiz türlerini ve sürelerini metinden çıkar (Örn: "30 dk koşu, 20 dk ağırlık" -> 50 dakika).
-        2. Kullanıcının kilosuna ve MET değerlerine göre yakılan tahmini toplam kaloriyi (kcal) hesapla.
-        3. durationMinutes: Toplam süre (dakika, tam sayı).
-        4. title: Kullanıcının yazdığı dağınık/uzun metni aynen kopyalamadan aktiviteyi özetleyen, düzgün imlalı kısa ve net başlık (en fazla ~40 karakter; örn: "30 dk Koşu & 20 dk Ağırlık", "45 dk Tempolu Yürüyüş", "60 dk Halı Saha Futbol").
-        5. summary: Yapılan sporu özetleyen ve performansı tebrik eden 1-2 cümlelik Türkçe metin.
-        6. disclaimer: "Yakılan kalori kullanıcının kilosuna ve aktivite türüne göre tahmini olarak hesaplanmıştır."
-        
-        SADECE VE SADECE aşağıdaki JSON şemasına uygun geçerli bir JSON objesi döndür:
-        {
-          "title": "60 dk Koşu & Ağırlık",
-          "summary": "Tebrikler, harika bir antrenman!",
-          "caloriesBurned": 450,
-          "durationMinutes": 60,
-          "disclaimer": "Yakılan kalori kullanıcının kilosuna ve aktivite yoğunluğuna göre tahmini olarak hesaplanmıştır."
+        val weightStr = if (userWeightKg != null && userWeightKg > 0) {
+            "$userWeightKg kg"
+        } else {
+            if (isTurkish) "70 kg (varsayılan)" else "70 kg (default)"
         }
-        """.trimIndent()
+        val systemPrompt = buildWorkoutSystemPrompt(weightStr = weightStr, date = date, isTurkish = isTurkish)
 
         val requestBody = buildWorkoutRequestBody(systemPrompt, rawText)
         val responseText = executeGeminiRequest(
@@ -277,9 +413,10 @@ object HealthAiService {
             isCustomKey = usingCustomKey,
             fallbackSystemPrompt = systemPrompt,
             fallbackUserPrompt = rawText,
-            isPremium = quota?.isPremium == true
+            isPremium = quota?.isPremium == true,
+            isTurkish = isTurkish
         )
-        val parsed = parseWorkoutResponse(responseText)
+        val parsed = parseWorkoutResponse(responseText, isTurkish)
         if (!usingCustomKey) {
             recordUsage(userId, ACTION_WORKOUT)
         }
@@ -363,7 +500,8 @@ object HealthAiService {
         isCustomKey: Boolean = false,
         fallbackSystemPrompt: String? = null,
         fallbackUserPrompt: String? = null,
-        isPremium: Boolean = false
+        isPremium: Boolean = false,
+        isTurkish: Boolean = false
     ): String {
         var lastError: String? = null
         for (model in candidateModels) {
@@ -397,14 +535,20 @@ object HealthAiService {
                         }
                     }
                     println("[HealthAiService] Gemini ($model) returned unusable output (finishReason=$finishReason), trying next model.")
-                    lastError = "Model $model yarım/bozuk yanıt döndürdü (finishReason=$finishReason)"
+                    lastError = "Model $model returned incomplete/invalid output (finishReason=$finishReason)"
                 } else {
                     val bodySnippet = httpResponse.body().take(300)
                     println("[HealthAiService] Gemini ($model) failed with HTTP ${httpResponse.statusCode()}: $bodySnippet")
                     if (isCustomKey && (httpResponse.statusCode() == 401 || httpResponse.statusCode() == 403 ||
                             (httpResponse.statusCode() == 400 && bodySnippet.contains("API_KEY_INVALID", ignoreCase = true)))
                     ) {
-                        throw IllegalArgumentException("Özel Gemini API anahtarınız geçersiz veya yetkisiz. Lütfen Profil ayarlarından anahtarınızı kontrol edin.")
+                        throw IllegalArgumentException(
+                            if (isTurkish) {
+                                "Özel Gemini API anahtarınız geçersiz veya yetkisiz. Lütfen Profil ayarlarından anahtarınızı kontrol edin."
+                            } else {
+                                "Your custom Gemini API key is invalid or unauthorized. Please check your key in Profile settings."
+                            }
+                        )
                     }
                     lastError = "HTTP ${httpResponse.statusCode()}: $bodySnippet"
                 }
@@ -427,7 +571,10 @@ object HealthAiService {
                 return fallbackJson
             }
         }
-        throw RuntimeException("Gemini API çağrısı başarısız oldu: $lastError")
+        throw RuntimeException(
+            if (isTurkish) "Gemini API çağrısı başarısız oldu: $lastError"
+            else "Gemini API call failed: $lastError"
+        )
     }
 
     private fun cleanJson(raw: String): String {
@@ -448,13 +595,23 @@ object HealthAiService {
         return text
     }
 
-    private fun parseFoodResponse(raw: String): FoodAiAnalysisResponse {
+    private fun parseFoodResponse(raw: String, isTurkish: Boolean): FoodAiAnalysisResponse {
         val cleaned = cleanJson(raw)
-        return json.decodeFromString(cleaned)
+        val parsed = json.decodeFromString<FoodAiAnalysisResponse>(cleaned)
+        return if (parsed.disclaimer.isBlank()) {
+            parsed.copy(disclaimer = if (isTurkish) DEFAULT_FOOD_DISCLAIMER_TR else DEFAULT_FOOD_DISCLAIMER_EN)
+        } else {
+            parsed
+        }
     }
 
-    private fun parseWorkoutResponse(raw: String): WorkoutAiAnalysisResponse {
+    private fun parseWorkoutResponse(raw: String, isTurkish: Boolean): WorkoutAiAnalysisResponse {
         val cleaned = cleanJson(raw)
-        return json.decodeFromString(cleaned)
+        val parsed = json.decodeFromString<WorkoutAiAnalysisResponse>(cleaned)
+        return if (parsed.disclaimer.isBlank()) {
+            parsed.copy(disclaimer = if (isTurkish) DEFAULT_WORKOUT_DISCLAIMER_TR else DEFAULT_WORKOUT_DISCLAIMER_EN)
+        } else {
+            parsed
+        }
     }
 }

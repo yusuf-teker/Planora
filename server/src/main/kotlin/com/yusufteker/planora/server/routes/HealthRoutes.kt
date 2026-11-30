@@ -17,6 +17,7 @@ import com.yusufteker.planora.shared.api.TaskStatus
 import com.yusufteker.planora.shared.api.TaskType
 import com.yusufteker.planora.shared.api.TaskVisibility
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.withCharset
 import io.ktor.server.application.*
@@ -52,14 +53,16 @@ data class FoodAiRequest(
     val text: String,
     val date: String,
     val imageBase64: String? = null,
-    val imageMimeType: String? = "image/jpeg"
+    val imageMimeType: String? = "image/jpeg",
+    val language: String? = null
 )
 
 @Serializable
 data class WorkoutAiRequest(
     val text: String,
     val userWeightKg: Double? = null,
-    val date: String
+    val date: String,
+    val language: String? = null
 )
 
 @Serializable
@@ -289,6 +292,10 @@ fun Route.healthRoutes() {
                         ?: return@post call.respond(HttpStatusCode.Unauthorized)
                     val req = call.receive<FoodAiRequest>()
                     val customApiKey = call.request.headers["X-Gemini-Api-Key"]?.trim()?.takeIf { it.isNotBlank() }
+                    val resolvedLanguage = HealthAiService.resolveAiLanguage(
+                        bodyLanguage = req.language,
+                        acceptLanguageHeader = call.request.headers[HttpHeaders.AcceptLanguage]
+                    )
                     try {
                         val result = HealthAiService.analyzeFood(
                             userId = userId,
@@ -296,7 +303,8 @@ fun Route.healthRoutes() {
                             date = req.date,
                             imageBase64 = req.imageBase64,
                             imageMimeType = req.imageMimeType,
-                            customApiKey = customApiKey
+                            customApiKey = customApiKey,
+                            language = resolvedLanguage
                         )
                         call.respond(HttpStatusCode.OK, result)
                     } catch (e: HealthAiQuotaExceededException) {
@@ -320,13 +328,18 @@ fun Route.healthRoutes() {
                         ?: return@post call.respond(HttpStatusCode.Unauthorized)
                     val req = call.receive<WorkoutAiRequest>()
                     val customApiKey = call.request.headers["X-Gemini-Api-Key"]?.trim()?.takeIf { it.isNotBlank() }
+                    val resolvedLanguage = HealthAiService.resolveAiLanguage(
+                        bodyLanguage = req.language,
+                        acceptLanguageHeader = call.request.headers[HttpHeaders.AcceptLanguage]
+                    )
                     try {
                         val result = HealthAiService.analyzeWorkout(
                             userId = userId,
                             rawText = req.text,
                             userWeightKg = req.userWeightKg,
                             date = req.date,
-                            customApiKey = customApiKey
+                            customApiKey = customApiKey,
+                            language = resolvedLanguage
                         )
                         call.respond(HttpStatusCode.OK, result)
                     } catch (e: HealthAiQuotaExceededException) {

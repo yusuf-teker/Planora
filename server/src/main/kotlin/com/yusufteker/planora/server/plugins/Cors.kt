@@ -11,6 +11,7 @@ fun Application.configureCors() {
         allowHeader(HttpHeaders.ContentType)
         allowHeader(HttpHeaders.Authorization)
         allowHeader(HttpHeaders.Accept)
+        allowHeader(HttpHeaders.AcceptLanguage)
         allowHeader("X-Admin-Secret")
         allowHeader("X-Gemini-Api-Key")
         allowHeader("X-App-Source")
