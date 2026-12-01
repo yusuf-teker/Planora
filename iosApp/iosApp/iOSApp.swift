@@ -130,6 +130,9 @@ struct PlanoraApp: App {
                     DeepLinkManager.shared.emitLink(link: url.absoluteString)
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+                    IosWidgetBridge.shared.consumePendingWidgetTasks()
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
                     IosWidgetBridge.shared.syncWidgetData()
                 }
         }
@@ -172,10 +175,12 @@ func setupAppIconBridge() {
 
 func setupWidgetBridge() {
     IosWidgetBridge.shared.onWidgetDataReloadRequested = {
-        WidgetCenter.shared.reloadAllTimelines()
+        DispatchQueue.main.async {
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
     DispatchQueue.global(qos: .utility).async {
-        IosWidgetBridge.shared.syncWidgetData()
+        IosWidgetBridge.shared.consumePendingWidgetTasks()
     }
 }
 

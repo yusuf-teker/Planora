@@ -8,15 +8,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -33,12 +42,26 @@ import com.yusufteker.planora.feature.home.presentation.home.components.calendar
 import com.yusufteker.planora.feature.home.presentation.home.components.FilterBottomSheetComponent
 import com.yusufteker.planora.feature.home.presentation.home.components.HomeFabMenu
 import com.yusufteker.planora.feature.home.presentation.home.components.HomeTopBar
+import com.yusufteker.planora.feature.home.presentation.home.components.ManageQuickPresetsSheet
+import com.yusufteker.planora.feature.home.presentation.home.components.QuickAddEventSheet
+import com.yusufteker.planora.feature.home.presentation.home.components.QuickAddPresetBar
 import com.yusufteker.planora.feature.home.presentation.home.components.SharedTaskDetailDialog
 import com.yusufteker.planora.feature.home.presentation.home.components.SharedUserChipRow
 import com.yusufteker.planora.feature.home.presentation.home.components.TasksHubSection
 import com.yusufteker.planora.feature.home.presentation.home.components.TimelineSection
 import com.yusufteker.planora.feature.home.presentation.home.components.TypeFilterChipRow
+import com.yusufteker.planora.core.snackbar.SnackbarManager
+import com.yusufteker.planora.core.snackbar.SnackbarType
 import com.yusufteker.planora.shared.api.ItemDetails
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
+import planora.core.generated.resources.Res
+import planora.core.generated.resources.quick_add_added_snackbar
+import planora.core.generated.resources.quick_add_premium_cta
+import planora.core.generated.resources.quick_add_premium_desc
+import planora.core.generated.resources.quick_add_premium_later
+import planora.core.generated.resources.quick_add_premium_title
 
 /**
  * Home screen composable.
@@ -52,6 +75,8 @@ fun HomeScreen(
 ) {
     val mainNavigator = LocalMainNavigator.current
     val rootNavigator = com.yusufteker.planora.core.navigation.LocalNavigator.current
+    val snackbarManager = koinInject<SnackbarManager>()
+    val coroutineScope = rememberCoroutineScope()
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     viewModel.effect.CollectEffect { effect ->
@@ -93,6 +118,17 @@ fun HomeScreen(
             is HomeEffect.NavigateToNoteEditor -> {
                 rootNavigator.navigate(Screen.NoteEditor(noteId = effect.noteId))
             }
+
+            is HomeEffect.NavigateToPremium -> {
+                rootNavigator.navigate(Screen.Premium)
+            }
+
+            is HomeEffect.ShowQuickAddConfirmation -> {
+                coroutineScope.launch {
+                    val msg = getString(Res.string.quick_add_added_snackbar, effect.title, effect.timeLabel)
+                    snackbarManager.showMessage(msg, SnackbarType.SUCCESS)
+                }
+            }
         }
     }
 
@@ -126,6 +162,7 @@ fun HomeScreen(
                 onExpandedChange = { isFabExpanded = it },
                 onCreateTask = { viewModel.onEvent(HomeEvent.CreateTaskClicked) },
                 onCreateEvent = { viewModel.onEvent(HomeEvent.CreateEventClicked) },
+                onQuickAddTemplates = { viewModel.onEvent(HomeEvent.OpenManageQuickPresets) },
                 modifier = Modifier.padding(bottom = 84.dp)
             )
         }
@@ -167,6 +204,15 @@ fun HomeScreen(
                     TypeFilterChipRow(
                         selectedFilter = state.typeFilter,
                         onFilterSelected = { viewModel.onEvent(HomeEvent.TypeFilterChanged(it)) }
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    QuickAddPresetBar(
+                        savedPresets = state.quickPresets,
+                        suggestedPresets = state.suggestedQuickPresets,
+                        isPremium = state.isPremium,
+                        usedTodayCount = state.quickAddUsedToday,
+                        onPresetClick = { preset -> viewModel.onEvent(HomeEvent.QuickPresetClicked(preset)) },
+                        onManageClick = { viewModel.onEvent(HomeEvent.OpenManageQuickPresets) }
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -245,6 +291,80 @@ fun HomeScreen(
             onDateTimeSelected = { selectedMs ->
                 quickDuplicateTask = null
                 viewModel.onEvent(HomeEvent.QuickDuplicateTask(task, selectedMs))
+            }
+        )
+    }
+
+    state.activeQuickAddPreset?.let { preset ->
+        QuickAddEventSheet(
+            preset = preset,
+            initialDate = state.selectedCalendarDate,
+            existingTasks = state.allFetchedTasks,
+            planRooms = state.planRooms.values.toList(),
+            roomMembers = state.activeQuickAddRoomMembers,
+            isRoomMembersLoading = state.isQuickAddRoomMembersLoading,
+            onSelectRoom = { roomId -> viewModel.onEvent(HomeEvent.SelectQuickAddRoom(roomId)) },
+            onEditPreset = { target ->
+                viewModel.onEvent(HomeEvent.DismissQuickAddSheet)
+                viewModel.onEvent(HomeEvent.StartEditQuickPreset(target))
+            },
+            onPinSuggested = { suggested ->
+                viewModel.onEvent(HomeEvent.PinSuggestedPreset(suggested))
+            },
+            onDismiss = { viewModel.onEvent(HomeEvent.DismissQuickAddSheet) },
+            onConfirm = { date, slot, roomId, participants, saveNewSlot ->
+                viewModel.onEvent(
+                    HomeEvent.ConfirmQuickAdd(
+                        preset = preset,
+                        date = date,
+                        timeSlot = slot,
+                        roomId = roomId,
+                        participants = participants,
+                        saveNewSlotToPreset = saveNewSlot
+                    )
+                )
+            }
+        )
+    }
+
+    if (state.isManageQuickPresetsVisible) {
+        ManageQuickPresetsSheet(
+            savedPresets = state.quickPresets,
+            suggestedPresets = state.suggestedQuickPresets,
+            initialEditingPreset = state.editingQuickPreset,
+            planRooms = state.planRooms.values.toList(),
+            onSavePreset = { saved -> viewModel.onEvent(HomeEvent.SaveQuickPreset(saved)) },
+            onDeletePreset = { id -> viewModel.onEvent(HomeEvent.DeleteQuickPreset(id)) },
+            onPinSuggested = { suggested -> viewModel.onEvent(HomeEvent.PinSuggestedPreset(suggested)) },
+            onDismiss = { viewModel.onEvent(HomeEvent.DismissManageQuickPresets) }
+        )
+    }
+
+    if (state.showQuickAddPremiumDialog) {
+        AlertDialog(
+            onDismissRequest = { viewModel.onEvent(HomeEvent.DismissQuickAddPremiumDialog) },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Star,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text(text = stringResource(Res.string.quick_add_premium_title))
+            },
+            text = {
+                Text(text = stringResource(Res.string.quick_add_premium_desc))
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.onEvent(HomeEvent.UpgradeToPremiumFromQuickAdd) }) {
+                    Text(text = stringResource(Res.string.quick_add_premium_cta))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.onEvent(HomeEvent.DismissQuickAddPremiumDialog) }) {
+                    Text(text = stringResource(Res.string.quick_add_premium_later))
+                }
             }
         )
     }

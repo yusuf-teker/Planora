@@ -1019,4 +1019,57 @@
     <string name="delete_note_confirm_msg">Are you sure you want to delete this note?</string>
     <string name="note_deleted">Note deleted</string>
     <string name="full_note_editor">Full Note</string>
+
+    <!-- Quick Event Add Cards -->
+    <string name="quick_add_bar_title">Quick Add</string>
+    <string name="quick_add_manage_action">Templates</string>
+    <string name="quick_add_suggested_badge">Frequent</string>
+    <string name="quick_add_daily_limit_badge">%1$d/1 free</string>
+    <string name="quick_add_day_section">Day</string>
+    <string name="quick_add_today">Today</string>
+    <string name="quick_add_tomorrow">Tomorrow</string>
+    <string name="quick_add_other_day">Other</string>
+    <string name="quick_add_time_section">Time Range</string>
+    <string name="quick_add_custom_time">+ Custom Time</string>
+    <string name="quick_add_busy_badge">Busy</string>
+    <string name="quick_add_room_section">Room &amp; People (Optional)</string>
+    <string name="quick_add_just_me">Just Me</string>
+    <string name="quick_add_confirm_button">Add • %1$s %2$s</string>
+    <string name="quick_add_added_snackbar">Added: %1$s (%2$s)</string>
+    <string name="quick_add_edit_preset">Edit</string>
+    <string name="quick_add_save_slot_to_preset">Also save this time range to template</string>
+    <string name="quick_add_start_time">Start</string>
+    <string name="quick_add_end_time">End</string>
+    <string name="quick_add_apply_time">Apply</string>
+    <string name="quick_add_manage_title">Quick Event Templates</string>
+    <string name="quick_add_new_preset">+ New</string>
+    <string name="quick_add_suggestions_title">Frequent in Last 90 Days</string>
+    <string name="quick_add_suggestions_desc">Detected automatically from your calendar history. Tap Pin to keep as a card.</string>
+    <string name="quick_add_pin_action">Pin</string>
+    <string name="quick_add_starter_title">Quick Starter Suggestions</string>
+    <string name="quick_add_starter_tennis">Tennis</string>
+    <string name="quick_add_starter_pilates">Pilates</string>
+    <string name="quick_add_starter_fitness">Fitness</string>
+    <string name="quick_add_starter_meeting">Team Sync</string>
+    <string name="quick_add_empty_title">No templates yet</string>
+    <string name="quick_add_empty_desc">Create cards for events you do often at varying hours like Tennis, Pilates or Fitness.</string>
+    <string name="quick_add_preset_title_label">Event Name</string>
+    <string name="quick_add_preset_title_hint">e.g. Tennis, Pilates, Fitness</string>
+    <string name="quick_add_preset_icon_label">Icon</string>
+    <string name="quick_add_preset_color_label">Color</string>
+    <string name="quick_add_preset_slots_label">Favorite Time Ranges</string>
+    <string name="quick_add_preset_default_room_label">Default Room (Optional)</string>
+    <string name="quick_add_save_preset">Save Template</string>
+    <string name="quick_add_delete_preset">Delete</string>
+    <string name="quick_add_premium_title">Daily Free Limit Reached</string>
+    <string name="quick_add_premium_desc">Free accounts include 1 Quick-Add per day. Upgrade to Planora Premium for unlimited Quick-Add cards in the app and on home screen widgets.</string>
+    <string name="quick_add_premium_cta">Upgrade to Premium</string>
+    <string name="quick_add_premium_later">Not Now</string>
+
+    <!-- Plan Comparison & Premium: Quick Event Cards -->
+    <string name="comparison_feature_quick_add_title">Quick Event Cards &amp; Widgets</string>
+    <string name="comparison_feature_quick_add_free">1 / day</string>
+    <string name="comparison_feature_quick_add_pro">Unlimited</string>
+    <string name="premium_feature_quick_add_title">Unlimited Quick Event Cards</string>
+    <string name="premium_feature_quick_add_desc">Add recurring-style habits like Tennis or Pilates in 2 taps from the home screen or interactive widgets without daily limits.</string>
 </resources>

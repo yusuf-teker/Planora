@@ -92,6 +92,21 @@ actual val platformCoreModule = module {
                             )
                         """.trimIndent())
                         db.execSQL("CREATE INDEX IF NOT EXISTS index_deletedTask_ownerId ON deletedTaskEntity(ownerId)")
+                        db.execSQL("""
+                            CREATE TABLE IF NOT EXISTS quickEventPresetEntity (
+                                id TEXT NOT NULL PRIMARY KEY,
+                                title TEXT NOT NULL,
+                                iconKey TEXT NOT NULL DEFAULT 'event',
+                                color TEXT,
+                                timeSlots TEXT NOT NULL,
+                                defaultRoomId TEXT,
+                                defaultParticipants TEXT,
+                                usageCount INTEGER NOT NULL DEFAULT 0,
+                                lastUsedAt INTEGER,
+                                sortOrder INTEGER NOT NULL DEFAULT 0
+                            )
+                        """.trimIndent())
+                        db.execSQL("CREATE INDEX IF NOT EXISTS index_quickEventPreset_sort ON quickEventPresetEntity(sortOrder ASC, usageCount DESC)")
                     } catch (e: Exception) {
                         e.printStackTrace()
                     }

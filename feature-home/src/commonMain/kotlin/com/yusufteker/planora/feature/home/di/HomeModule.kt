@@ -70,11 +70,16 @@ val homeModule = module {
     single { com.yusufteker.planora.feature.home.data.api.AiApi(get()) }
     single { com.yusufteker.planora.feature.home.data.api.CalendarApi(get()) }
     single<PlanRepository> { PlanRepositoryImpl(get(), get(), get(), get(), get()) }
+    single<com.yusufteker.planora.feature.home.domain.repository.QuickEventPresetRepository> {
+        com.yusufteker.planora.feature.home.data.repository.QuickEventPresetRepositoryImpl(get())
+    }
     
     // Use Cases
     factory { com.yusufteker.planora.feature.home.domain.use_case.GetFilteredTasksUseCase() }
     factory { com.yusufteker.planora.feature.home.domain.use_case.SubmitSmartInputUseCase(get(), get()) }
     factory { com.yusufteker.planora.feature.home.domain.use_case.ProcessDeepLinkUseCase(get()) }
+    factory { com.yusufteker.planora.feature.home.domain.use_case.SuggestFrequentPresetsUseCase(get()) }
+    factory { com.yusufteker.planora.feature.home.domain.use_case.CreateEventFromPresetUseCase(get(), get(), get()) }
     
     viewModelOf(::HomeViewModel)
     viewModelOf(::FocusViewModel)

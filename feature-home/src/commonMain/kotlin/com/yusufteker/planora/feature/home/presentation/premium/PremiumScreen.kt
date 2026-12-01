@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CreditCard
@@ -421,6 +422,13 @@ fun PremiumScreen(
                         description = stringResource(Res.string.premium_feature_trash_desc),
                         badgeText = stringResource(Res.string.premium_feature_unlocked)
                     )
+                    PremiumFeatureRowWithBadge(
+                        icon = Icons.Default.Bolt,
+                        iconTint = Color(0xFF4F46E5),
+                        title = stringResource(Res.string.premium_feature_quick_add_title),
+                        description = stringResource(Res.string.premium_feature_quick_add_desc),
+                        badgeText = stringResource(Res.string.premium_feature_unlocked)
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -577,6 +585,12 @@ fun PremiumScreen(
                         iconTint = Color(0xFFFF9F1C),
                         title = stringResource(Res.string.premium_feature_trash_title),
                         description = stringResource(Res.string.premium_feature_trash_desc)
+                    )
+                    PremiumFeatureRow(
+                        icon = Icons.Default.Bolt,
+                        iconTint = Color(0xFF4F46E5),
+                        title = stringResource(Res.string.premium_feature_quick_add_title),
+                        description = stringResource(Res.string.premium_feature_quick_add_desc)
                     )
                 }
 

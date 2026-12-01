@@ -37,6 +37,8 @@ sealed class DeepLinkResult {
 
     data object NavigateToPlanRooms : DeepLinkResult()
 
+    data object NavigateToPremium : DeepLinkResult()
+
     data object InvalidOrIgnored : DeepLinkResult()
 }
 
@@ -50,17 +52,19 @@ class ProcessDeepLinkUseCase(
             val url = Url(deepLinkUrl)
             val isPlanoraShare = url.protocol.name == "planora" && url.host == "share"
             val isPlanoraDirectTask = url.protocol.name == "planora" && (url.host == "todo" || url.host == "task")
+            val isPlanoraPremium = url.protocol.name == "planora" && url.host == "premium"
             val pathSegments = url.rawSegments.filter { it.isNotEmpty() }
             val isHttpScheme = (url.protocol.name == "http" || url.protocol.name == "https") &&
                                (url.host == "planora.yusufteker.com" || url.host == "pulse.yusufteker.com") &&
                                pathSegments.firstOrNull() == "share"
 
-            if (!isPlanoraShare && !isPlanoraDirectTask && !isHttpScheme) {
+            if (!isPlanoraShare && !isPlanoraDirectTask && !isPlanoraPremium && !isHttpScheme) {
                 return DeepLinkResult.InvalidOrIgnored
             }
 
             val type = when {
                 isPlanoraDirectTask -> "task"
+                isPlanoraPremium -> "premium"
                 isHttpScheme -> pathSegments.getOrNull(1) ?: ""
                 else -> pathSegments.firstOrNull() ?: ""
             }
@@ -128,6 +132,7 @@ class ProcessDeepLinkUseCase(
                         DeepLinkResult.NavigateToPlanRooms
                     }
                 }
+                "premium" -> DeepLinkResult.NavigateToPremium
                 else -> DeepLinkResult.InvalidOrIgnored
             }
         } catch (e: Exception) {

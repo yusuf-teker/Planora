@@ -247,6 +247,16 @@
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.yusufteker.planora.ACTION_REFRESH_WIDGETS" />
                 <action android:name="com.yusufteker.planora.ACTION_TOGGLE_VIEW_MODE" />
+                <action android:name="com.yusufteker.planora.ACTION_QUICK_ADD_OPEN" />
+                <action android:name="com.yusufteker.planora.ACTION_QUICK_ADD_SELECT_PRESET" />
+                <action android:name="com.yusufteker.planora.ACTION_QUICK_ADD_SELECT_DAY" />
+                <action android:name="com.yusufteker.planora.ACTION_QUICK_ADD_STEP_DAY" />
+                <action android:name="com.yusufteker.planora.ACTION_QUICK_ADD_ADJUST_CUSTOM_TIME" />
+                <action android:name="com.yusufteker.planora.ACTION_QUICK_ADD_SELECT_SLOT" />
+                <action android:name="com.yusufteker.planora.ACTION_QUICK_ADD_SELECT_ROOM" />
+                <action android:name="com.yusufteker.planora.ACTION_QUICK_ADD_CONFIRM" />
+                <action android:name="com.yusufteker.planora.ACTION_QUICK_ADD_BACK" />
+                <action android:name="com.yusufteker.planora.ACTION_QUICK_ADD_CANCEL" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

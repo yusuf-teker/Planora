@@ -2,8 +2,10 @@ package com.yusufteker.planora.feature.home.presentation.home
 
 import com.yusufteker.planora.core.base.UiState
 import com.yusufteker.planora.core.utils.TimelineViewOption
+import com.yusufteker.planora.feature.home.domain.model.QuickEventPreset
 
 import com.yusufteker.planora.shared.api.TaskDto
+import com.yusufteker.planora.shared.api.UserProfileResponse
 
 /**
  * UI state for the Home (Dashboard) screen.
@@ -32,7 +34,17 @@ data class HomeState(
     val yearsAhead: Int = 3,
     val isLoadingMoreFutureTasks: Boolean = false,
     val holidays: Map<kotlinx.datetime.LocalDate, String> = emptyMap(),
-    val planRooms: Map<String, com.yusufteker.planora.shared.api.PlanRoomDto> = emptyMap()
+    val planRooms: Map<String, com.yusufteker.planora.shared.api.PlanRoomDto> = emptyMap(),
+    val quickPresets: List<QuickEventPreset> = emptyList(),
+    val suggestedQuickPresets: List<QuickEventPreset> = emptyList(),
+    val isPremium: Boolean = false,
+    val quickAddUsedToday: Int = 0,
+    val activeQuickAddPreset: QuickEventPreset? = null,
+    val activeQuickAddRoomMembers: List<UserProfileResponse> = emptyList(),
+    val isQuickAddRoomMembersLoading: Boolean = false,
+    val isManageQuickPresetsVisible: Boolean = false,
+    val editingQuickPreset: QuickEventPreset? = null,
+    val showQuickAddPremiumDialog: Boolean = false
 ) : UiState
 
 data class AccessibleUser(

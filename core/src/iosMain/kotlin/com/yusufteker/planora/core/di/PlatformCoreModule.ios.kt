@@ -57,6 +57,16 @@ actual val platformCoreModule = module {
                     sql = "CREATE INDEX IF NOT EXISTS index_deletedTask_ownerId ON deletedTaskEntity(ownerId);",
                     parameters = 0
                 )
+                driver.execute(
+                    identifier = null,
+                    sql = "CREATE TABLE IF NOT EXISTS quickEventPresetEntity (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, iconKey TEXT NOT NULL DEFAULT 'event', color TEXT, timeSlots TEXT NOT NULL, defaultRoomId TEXT, defaultParticipants TEXT, usageCount INTEGER NOT NULL DEFAULT 0, lastUsedAt INTEGER, sortOrder INTEGER NOT NULL DEFAULT 0);",
+                    parameters = 0
+                )
+                driver.execute(
+                    identifier = null,
+                    sql = "CREATE INDEX IF NOT EXISTS index_quickEventPreset_sort ON quickEventPresetEntity(sortOrder ASC, usageCount DESC);",
+                    parameters = 0
+                )
             } catch (_: Exception) {
             }
         }

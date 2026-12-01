@@ -307,6 +307,9 @@ fun App(initialScreen: Screen? = null) {
                     is com.yusufteker.planora.feature.home.domain.use_case.DeepLinkResult.NavigateToPlanRooms -> {
                         navigator.setRoot(Screen.Main(initialDestination = "PlanRooms"))
                     }
+                    is com.yusufteker.planora.feature.home.domain.use_case.DeepLinkResult.NavigateToPremium -> {
+                        navigator.navigate(Screen.Premium)
+                    }
                     com.yusufteker.planora.feature.home.domain.use_case.DeepLinkResult.InvalidOrIgnored -> {
                         Napier.d("DEEPLINK DEBUG: Invalid or Ignored deep link")
                     }

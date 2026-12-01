@@ -132,6 +132,21 @@ open class FakeSessionPreferences : SessionPreferences(
         _fakeAiQuota = updated
         return updated
     }
+
+    private val _quickAddUsedToday = MutableStateFlow(0)
+
+    override val quickAddUsedTodayFlow: Flow<Int> = _quickAddUsedToday
+
+    override suspend fun getQuickAddUsedToday(): Int = _quickAddUsedToday.value
+
+    override suspend fun canUseQuickAdd(): Boolean {
+        if (isPremium()) return true
+        return _quickAddUsedToday.value < DEFAULT_QUICK_ADD_DAILY_LIMIT_FREE
+    }
+
+    override suspend fun recordQuickAddUsage() {
+        _quickAddUsedToday.value += 1
+    }
 }
 
 /**

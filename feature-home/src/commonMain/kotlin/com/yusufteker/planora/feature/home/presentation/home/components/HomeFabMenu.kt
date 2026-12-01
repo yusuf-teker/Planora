@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Event
@@ -33,6 +34,7 @@ import com.yusufteker.planora.core.theme.PlanoraColors
 import planora.core.generated.resources.Res
 import planora.core.generated.resources.action_add_event
 import planora.core.generated.resources.action_add_task
+import planora.core.generated.resources.quick_add_bar_title
 import planora.core.generated.resources.task_ic
 
 @Composable
@@ -41,6 +43,7 @@ fun HomeFabMenu(
     onExpandedChange: (Boolean) -> Unit,
     onCreateTask: () -> Unit,
     onCreateEvent: () -> Unit,
+    onQuickAddTemplates: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(horizontalAlignment = Alignment.End, modifier = modifier) {
@@ -120,6 +123,41 @@ fun HomeFabMenu(
                         Icon(
                             imageVector = Icons.Default.Event,
                             contentDescription = stringResource(Res.string.action_add_event)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.padding(end = 8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.quick_add_bar_title),
+                            modifier = Modifier.padding(
+                                horizontal = 8.dp,
+                                vertical = 4.dp
+                            ),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+
+                    SmallFloatingActionButton(
+                        onClick = {
+                            onExpandedChange(false)
+                            onQuickAddTemplates()
+                        },
+                        containerColor = MaterialTheme.colorScheme.secondary,
+                        contentColor = androidx.compose.ui.graphics.Color.White,
+                        shape = androidx.compose.foundation.shape.CircleShape
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Bolt,
+                            contentDescription = stringResource(Res.string.quick_add_bar_title)
                         )
                     }
                 }

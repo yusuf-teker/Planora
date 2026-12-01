@@ -69,4 +69,19 @@
     <string name="widget_day_sat">Cmt</string>
     <string name="widget_day_sun">Paz</string>
     <string name="widget_all_day">Tüm Gün</string>
+    <string name="widget_quick_add_title">Hızlı Ekle</string>
+    <string name="widget_quick_step_select_event">Etkinlik Seç</string>
+    <string name="widget_quick_step_select_time">%1$s • Gün &amp; Saat</string>
+    <string name="widget_quick_step_confirm">%1$s • Oda &amp; Onay</string>
+    <string name="widget_quick_today">Bugün</string>
+    <string name="widget_quick_tomorrow">Yarın</string>
+    <string name="widget_quick_just_me">Sadece Ben</string>
+    <string name="widget_quick_confirm">✓ Etkinliği Ekle</string>
+    <string name="widget_quick_back">Geri</string>
+    <string name="widget_quick_cancel">İptal</string>
+    <string name="widget_quick_empty_presets">Henüz hızlı şablon yok. Planora\'dan ekleyebilirsin.</string>
+    <string name="widget_quick_open_app">Planora\'yı Aç</string>
+    <string name="widget_quick_premium_title">Günlük Ücretsiz Hakkın Doldu (1/1)</string>
+    <string name="widget_quick_premium_desc">Widget üzerinden sınırsız hızlı etkinlik eklemek için Planora Premium\'a geç.</string>
+    <string name="widget_quick_premium_cta">Premium\'a Geç</string>
 </resources>

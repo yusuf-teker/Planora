@@ -32,5 +32,26 @@ sealed interface HomeEvent : UiEvent {
     data class ToggleTaskPin(val taskId: String, val isPinned: Boolean) : HomeEvent
     data class MoveTaskOrder(val task: com.yusufteker.planora.shared.api.TaskDto, val isUp: Boolean) : HomeEvent
     data object LoadMoreFutureTasks : HomeEvent
+
+    // Quick Event Add Cards
+    data class QuickPresetClicked(val preset: com.yusufteker.planora.feature.home.domain.model.QuickEventPreset) : HomeEvent
+    data object DismissQuickAddSheet : HomeEvent
+    data class SelectQuickAddRoom(val roomId: String?) : HomeEvent
+    data class ConfirmQuickAdd(
+        val preset: com.yusufteker.planora.feature.home.domain.model.QuickEventPreset,
+        val date: kotlinx.datetime.LocalDate,
+        val timeSlot: com.yusufteker.planora.core.utils.TimeSlotRange,
+        val roomId: String?,
+        val participants: Map<Int, String>,
+        val saveNewSlotToPreset: Boolean = false
+    ) : HomeEvent
+    data object OpenManageQuickPresets : HomeEvent
+    data object DismissManageQuickPresets : HomeEvent
+    data class StartEditQuickPreset(val preset: com.yusufteker.planora.feature.home.domain.model.QuickEventPreset?) : HomeEvent
+    data class SaveQuickPreset(val preset: com.yusufteker.planora.feature.home.domain.model.QuickEventPreset) : HomeEvent
+    data class DeleteQuickPreset(val presetId: String) : HomeEvent
+    data class PinSuggestedPreset(val preset: com.yusufteker.planora.feature.home.domain.model.QuickEventPreset) : HomeEvent
+    data object DismissQuickAddPremiumDialog : HomeEvent
+    data object UpgradeToPremiumFromQuickAdd : HomeEvent
 }
 

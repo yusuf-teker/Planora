@@ -69,4 +69,19 @@
     <string name="widget_day_sat">Sat</string>
     <string name="widget_day_sun">Sun</string>
     <string name="widget_all_day">All Day</string>
+    <string name="widget_quick_add_title">Quick Add</string>
+    <string name="widget_quick_step_select_event">Select Event</string>
+    <string name="widget_quick_step_select_time">%1$s • Day &amp; Time</string>
+    <string name="widget_quick_step_confirm">%1$s • Room &amp; Confirm</string>
+    <string name="widget_quick_today">Today</string>
+    <string name="widget_quick_tomorrow">Tomorrow</string>
+    <string name="widget_quick_just_me">Just Me</string>
+    <string name="widget_quick_confirm">✓ Add Event</string>
+    <string name="widget_quick_back">Back</string>
+    <string name="widget_quick_cancel">Cancel</string>
+    <string name="widget_quick_empty_presets">No quick templates yet. Open Planora or add events to see suggestions.</string>
+    <string name="widget_quick_open_app">Open Planora</string>
+    <string name="widget_quick_premium_title">Daily Free Limit Reached (1/1)</string>
+    <string name="widget_quick_premium_desc">Upgrade to Planora Premium for unlimited Quick-Add from the widget.</string>
+    <string name="widget_quick_premium_cta">Upgrade to Premium</string>
 </resources>

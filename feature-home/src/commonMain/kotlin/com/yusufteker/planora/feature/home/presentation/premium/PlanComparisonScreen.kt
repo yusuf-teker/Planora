@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
@@ -127,6 +128,12 @@ fun PlanComparisonScreen(
             freeTextRes = Res.string.comparison_feature_app_icon_free,
             proTextRes = Res.string.comparison_feature_app_icon_pro,
             isFreeSupported = false
+        ),
+        ComparisonFeatureItem(
+            icon = Icons.Default.Bolt,
+            titleRes = Res.string.comparison_feature_quick_add_title,
+            freeTextRes = Res.string.comparison_feature_quick_add_free,
+            proTextRes = Res.string.comparison_feature_quick_add_pro
         )
     )
 

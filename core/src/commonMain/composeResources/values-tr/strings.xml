@@ -1018,4 +1018,57 @@
      <string name="delete_note_confirm_msg">Bu notu silmek istediğinize emin misiniz?</string>
      <string name="note_deleted">Not silindi</string>
      <string name="full_note_editor">Detaylı Not</string>
+
+     <!-- Quick Event Add Cards -->
+     <string name="quick_add_bar_title">Hızlı Ekle</string>
+     <string name="quick_add_manage_action">Şablonlar</string>
+     <string name="quick_add_suggested_badge">Sık</string>
+     <string name="quick_add_daily_limit_badge">%1$d/1 ücretsiz</string>
+     <string name="quick_add_day_section">Gün</string>
+     <string name="quick_add_today">Bugün</string>
+     <string name="quick_add_tomorrow">Yarın</string>
+     <string name="quick_add_other_day">Diğer</string>
+     <string name="quick_add_time_section">Saat Aralığı</string>
+     <string name="quick_add_custom_time">+ Özel Saat</string>
+     <string name="quick_add_busy_badge">Dolu</string>
+     <string name="quick_add_room_section">Oda &amp; Kişi (İsteğe Bağlı)</string>
+     <string name="quick_add_just_me">Sadece Ben</string>
+     <string name="quick_add_confirm_button">Ekle • %1$s %2$s</string>
+     <string name="quick_add_added_snackbar">Eklendi: %1$s (%2$s)</string>
+     <string name="quick_add_edit_preset">Düzenle</string>
+     <string name="quick_add_save_slot_to_preset">Bu saat aralığını şablona da ekle</string>
+     <string name="quick_add_start_time">Başlangıç</string>
+     <string name="quick_add_end_time">Bitiş</string>
+     <string name="quick_add_apply_time">Uygula</string>
+     <string name="quick_add_manage_title">Hızlı Etkinlik Şablonları</string>
+     <string name="quick_add_new_preset">+ Yeni</string>
+     <string name="quick_add_suggestions_title">Son 90 Günden Sık Yapılanlar</string>
+     <string name="quick_add_suggestions_desc">Takvim geçmişinden otomatik çıkarıldı. Kart olarak sabitlemek için Sabitle\'ye dokun.</string>
+     <string name="quick_add_pin_action">Sabitle</string>
+     <string name="quick_add_starter_title">Hızlı Başlangıç Önerileri</string>
+     <string name="quick_add_starter_tennis">Tenis</string>
+     <string name="quick_add_starter_pilates">Pilates</string>
+     <string name="quick_add_starter_fitness">Fitness</string>
+     <string name="quick_add_starter_meeting">Toplantı</string>
+     <string name="quick_add_empty_title">Henüz şablonun yok</string>
+     <string name="quick_add_empty_desc">Tenis, Pilates veya Fitness gibi günü ve saati değişen etkinliklerin için hızlı kartlar oluştur.</string>
+     <string name="quick_add_preset_title_label">Etkinlik Adı</string>
+     <string name="quick_add_preset_title_hint">Örn. Tenis, Pilates, Fitness</string>
+     <string name="quick_add_preset_icon_label">İkon</string>
+     <string name="quick_add_preset_color_label">Renk</string>
+     <string name="quick_add_preset_slots_label">Sık Saat Aralıkları</string>
+     <string name="quick_add_preset_default_room_label">Varsayılan Oda (İsteğe Bağlı)</string>
+     <string name="quick_add_save_preset">Şablonu Kaydet</string>
+     <string name="quick_add_delete_preset">Sil</string>
+     <string name="quick_add_premium_title">Günlük Ücretsiz Hakkın Doldu</string>
+     <string name="quick_add_premium_desc">Ücretsiz planda günde 1 hızlı etkinlik ekleyebilirsin. Uygulama içinden ve widget üzerinden sınırsız hızlı ekleme için Planora Premium\'a geç.</string>
+     <string name="quick_add_premium_cta">Premium\'a Geç</string>
+     <string name="quick_add_premium_later">Daha Sonra</string>
+
+     <!-- Plan Comparison & Premium: Quick Event Cards -->
+     <string name="comparison_feature_quick_add_title">Hızlı Etkinlik Kartları &amp; Widget</string>
+     <string name="comparison_feature_quick_add_free">Günde 1 kez</string>
+     <string name="comparison_feature_quick_add_pro">Sınırsız</string>
+     <string name="premium_feature_quick_add_title">Sınırsız Hızlı Etkinlik Kartları</string>
+     <string name="premium_feature_quick_add_desc">Tenis, Pilates gibi etkinlikleri uygulama içinden ve ana ekran widget\'ından günlük sınır olmadan birkaç dokunuşla ekle.</string>
 </resources>

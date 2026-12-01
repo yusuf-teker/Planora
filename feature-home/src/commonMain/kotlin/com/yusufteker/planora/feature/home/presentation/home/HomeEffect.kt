@@ -15,4 +15,6 @@ sealed interface HomeEffect : UiEffect {
     data class NavigateToEventDetail(val eventId: String) : HomeEffect
     data class NavigateToEventEditor(val eventId: String) : HomeEffect
     data class NavigateToNoteEditor(val noteId: String) : HomeEffect
+    data object NavigateToPremium : HomeEffect
+    data class ShowQuickAddConfirmation(val title: String, val timeLabel: String) : HomeEffect
 }

@@ -27,6 +27,17 @@ import kotlinx.datetime.atStartOfDayIn
 import com.yusufteker.planora.feature.home.domain.use_case.GetFilteredTasksUseCase
 import com.yusufteker.planora.feature.home.domain.use_case.getEarliestEventDateInMonth
 import com.yusufteker.planora.feature.home.domain.use_case.SubmitSmartInputUseCase
+import com.yusufteker.planora.feature.home.domain.use_case.SuggestFrequentPresetsUseCase
+import com.yusufteker.planora.feature.home.domain.use_case.CreateEventFromPresetUseCase
+import com.yusufteker.planora.feature.home.domain.repository.QuickEventPresetRepository
+import com.yusufteker.planora.feature.home.domain.repository.ProfileRepository
+import com.yusufteker.planora.feature.home.domain.model.QuickAddResult
+import com.yusufteker.planora.feature.home.domain.model.QuickEventPreset
+import com.yusufteker.planora.core.utils.TimeSlotRange
+import com.yusufteker.planora.shared.api.RoomMemberStatus
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import com.yusufteker.planora.feature.home.presentation.home.HomeEffect.*
 import com.yusufteker.planora.feature.home.data.mapper.toCreateTaskRequest
 import com.yusufteker.planora.shared.api.TaskDto
@@ -45,13 +56,18 @@ class HomeViewModel(
     private val sessionPreferences: SessionPreferences,
     private val getFilteredTasksUseCase: GetFilteredTasksUseCase,
     private val submitSmartInputUseCase: SubmitSmartInputUseCase,
-    private val holidayRepository: com.yusufteker.planora.core.holiday.HolidayRepository
+    private val holidayRepository: com.yusufteker.planora.core.holiday.HolidayRepository,
+    private val quickEventPresetRepository: QuickEventPresetRepository,
+    private val suggestFrequentPresetsUseCase: SuggestFrequentPresetsUseCase,
+    private val createEventFromPresetUseCase: CreateEventFromPresetUseCase,
+    private val profileRepository: ProfileRepository
 ) : BaseViewModel<HomeState, HomeEvent, HomeEffect>(
     initialState = HomeState()
 ) {
     private val fetchedMonths = mutableSetOf<LocalDate>()
     private val loadedHolidayYears = mutableSetOf<Int>()
     private var isInitialFetchCompleted = false
+    private var quickAddMembersJob: kotlinx.coroutines.Job? = null
 
     override fun onCleared() {
         Napier.d ("HomeViewModel CLEARED: ${this.hashCode()}")
@@ -161,12 +177,18 @@ class HomeViewModel(
                             val todayDate = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(TimeZone.currentSystemDefault()).date
                             val visibleMonth = visibleCalendarMonth ?: LocalDate(todayDate.year, todayDate.monthNumber, 1)
                             val selectedDate = selectedCalendarDate ?: todayDate
+                            val suggestions = suggestFrequentPresetsUseCase.fromTasks(
+                                tasks = filteredTasks,
+                                existingPresets = quickPresets,
+                                nowMs = nowMs
+                            )
                             copy(
                                 allFetchedTasks = filteredTasks,
                                 selectedCalendarDate = selectedDate,
                                 upcomingTasks = getFilteredTasks(myTasks = filteredTasks, calendarDate = selectedDate),
                                 hasLoadedTasks = shouldMarkLoaded,
-                                isLoadingMoreFutureTasks = false
+                                isLoadingMoreFutureTasks = false,
+                                suggestedQuickPresets = suggestions
                             )
                         }
                         if (wasLoadingMore && filteredTasks.size <= previousCount) {
@@ -233,6 +255,33 @@ class HomeViewModel(
         launch {
             sessionPreferences.userProfileImageUrlFlow.collect { url ->
                 setState { copy(currentUserProfileImageUrl = url) }
+            }
+        }
+
+        launch {
+            quickEventPresetRepository.observePresets().collect { presets ->
+                setState {
+                    val suggestions = suggestFrequentPresetsUseCase.fromTasks(
+                        tasks = allFetchedTasks,
+                        existingPresets = presets
+                    )
+                    copy(
+                        quickPresets = presets,
+                        suggestedQuickPresets = suggestions
+                    )
+                }
+            }
+        }
+
+        launch {
+            sessionPreferences.isPremiumFlow.collect { premium ->
+                setState { copy(isPremium = premium) }
+            }
+        }
+
+        launch {
+            sessionPreferences.quickAddUsedTodayFlow.collect { usedToday ->
+                setState { copy(quickAddUsedToday = usedToday) }
             }
         }
     }
@@ -619,6 +668,75 @@ class HomeViewModel(
             is HomeEvent.MoveTaskOrder -> {
                 moveTaskOrder(event.task, event.isUp)
             }
+
+            is HomeEvent.QuickPresetClicked -> {
+                handleQuickPresetClicked(event.preset)
+            }
+
+            is HomeEvent.DismissQuickAddSheet -> {
+                quickAddMembersJob?.cancel()
+                setState {
+                    copy(
+                        activeQuickAddPreset = null,
+                        activeQuickAddRoomMembers = emptyList(),
+                        isQuickAddRoomMembersLoading = false
+                    )
+                }
+            }
+
+            is HomeEvent.SelectQuickAddRoom -> {
+                loadQuickAddRoomMembers(event.roomId)
+            }
+
+            is HomeEvent.ConfirmQuickAdd -> {
+                confirmQuickAdd(event)
+            }
+
+            is HomeEvent.OpenManageQuickPresets -> {
+                setState { copy(isManageQuickPresetsVisible = true, editingQuickPreset = null) }
+            }
+
+            is HomeEvent.DismissManageQuickPresets -> {
+                setState { copy(isManageQuickPresetsVisible = false, editingQuickPreset = null) }
+            }
+
+            is HomeEvent.StartEditQuickPreset -> {
+                setState { copy(isManageQuickPresetsVisible = true, editingQuickPreset = event.preset) }
+            }
+
+            is HomeEvent.SaveQuickPreset -> {
+                launch {
+                    quickEventPresetRepository.savePreset(event.preset)
+                    setState { copy(editingQuickPreset = null) }
+                }
+            }
+
+            is HomeEvent.DeleteQuickPreset -> {
+                launch {
+                    quickEventPresetRepository.deletePreset(event.presetId)
+                    setState {
+                        copy(
+                            editingQuickPreset = if (editingQuickPreset?.id == event.presetId) null else editingQuickPreset
+                        )
+                    }
+                }
+            }
+
+            is HomeEvent.PinSuggestedPreset -> {
+                launch {
+                    val toSave = event.preset.copy(id = "", isSuggested = false)
+                    quickEventPresetRepository.savePreset(toSave)
+                }
+            }
+
+            is HomeEvent.DismissQuickAddPremiumDialog -> {
+                setState { copy(showQuickAddPremiumDialog = false) }
+            }
+
+            is HomeEvent.UpgradeToPremiumFromQuickAdd -> {
+                setState { copy(showQuickAddPremiumDialog = false) }
+                setEffect(HomeEffect.NavigateToPremium)
+            }
         }
     }
 
@@ -766,6 +884,105 @@ class HomeViewModel(
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 Napier.w("Failed to load holidays: ${e.message}", tag = "HomeViewModel")
+            }
+        }
+    }
+
+    /**
+     * Enforces daily free Quick-Add quota before opening the Quick-Add sheet.
+     * Free accounts get 1 quick-add per day; the 2nd attempt prompts Premium upgrade.
+     */
+    private fun handleQuickPresetClicked(preset: QuickEventPreset) {
+        launch {
+            val allowed = sessionPreferences.canUseQuickAdd()
+            if (!allowed) {
+                setState { copy(showQuickAddPremiumDialog = true) }
+                return@launch
+            }
+            setState { copy(activeQuickAddPreset = preset) }
+            loadQuickAddRoomMembers(preset.defaultRoomId)
+        }
+    }
+
+    /**
+     * Loads members of [roomId] so the user can toggle who is included in the quick event.
+     */
+    private fun loadQuickAddRoomMembers(roomId: String?) {
+        quickAddMembersJob?.cancel()
+        if (roomId == null) {
+            setState { copy(activeQuickAddRoomMembers = emptyList(), isQuickAddRoomMembersLoading = false) }
+            return
+        }
+        val room = state.value.planRooms[roomId] ?: run {
+            setState { copy(activeQuickAddRoomMembers = emptyList(), isQuickAddRoomMembersLoading = false) }
+            return
+        }
+        quickAddMembersJob = launch {
+            setState { copy(isQuickAddRoomMembersLoading = true) }
+            val validMembers = room.members.filter { it.status != RoomMemberStatus.DECLINED }
+            val profiles = coroutineScope {
+                validMembers.map { member ->
+                    async {
+                        profileRepository.getProfile(member.userId.toString()).getOrNull()
+                    }
+                }.awaitAll().filterNotNull()
+            }
+            setState {
+                copy(
+                    activeQuickAddRoomMembers = profiles,
+                    isQuickAddRoomMembersLoading = false
+                )
+            }
+        }
+    }
+
+    /**
+     * Persists the quick event offline-first and optionally appends a newly picked custom time slot
+     * back to the template.
+     */
+    private fun confirmQuickAdd(event: HomeEvent.ConfirmQuickAdd) {
+        launch {
+            if (event.saveNewSlotToPreset && !event.preset.isSuggested) {
+                val updatedSlots = (event.preset.timeSlots + event.timeSlot).distinct()
+                quickEventPresetRepository.savePreset(event.preset.copy(timeSlots = updatedSlots))
+            }
+            when (val result = createEventFromPresetUseCase(
+                preset = event.preset,
+                date = event.date,
+                timeSlot = event.timeSlot,
+                roomId = event.roomId,
+                participants = event.participants
+            )) {
+                is QuickAddResult.Success -> {
+                    quickAddMembersJob?.cancel()
+                    setState {
+                        copy(
+                            activeQuickAddPreset = null,
+                            activeQuickAddRoomMembers = emptyList(),
+                            isQuickAddRoomMembersLoading = false
+                        )
+                    }
+                    setEffect(
+                        HomeEffect.ShowQuickAddConfirmation(
+                            title = event.preset.title,
+                            timeLabel = event.timeSlot.toDisplayString()
+                        )
+                    )
+                }
+                is QuickAddResult.QuotaExceeded -> {
+                    setState {
+                        copy(
+                            activeQuickAddPreset = null,
+                            showQuickAddPremiumDialog = true
+                        )
+                    }
+                }
+                is QuickAddResult.Error -> {
+                    showSnackbar(
+                        result.message,
+                        com.yusufteker.planora.core.snackbar.SnackbarType.ERROR
+                    )
+                }
             }
         }
     }

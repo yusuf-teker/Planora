@@ -46,6 +46,7 @@ open class SessionPreferences(
         const val DEFAULT_AI_DAILY_LIMIT_PREMIUM = 50
         const val DEFAULT_AI_WEEKLY_LIMIT_FREE = 3
         const val DEFAULT_AI_WEEKLY_LIMIT_PREMIUM = 300
+        const val DEFAULT_QUICK_ADD_DAILY_LIMIT_FREE = 1
     }
     // Keys for Settings (Tokens)
     private val accessTokenKeyString = "access_token"
@@ -93,6 +94,8 @@ open class SessionPreferences(
     private val aiWeeklyRemainingKey = intPreferencesKey("ai_weekly_remaining")
     private val aiWeeklyLimitKey = intPreferencesKey("ai_weekly_limit")
     private val aiLastQuotaDateKey = stringPreferencesKey("ai_last_quota_date")
+    private val quickAddUsedTodayKey = intPreferencesKey("quick_add_used_today")
+    private val quickAddLastUsageDateKey = stringPreferencesKey("quick_add_last_usage_date")
 
     suspend fun getAccessToken(): String? {
         return secureSettings.settings.getStringOrNull(accessTokenKeyString)
@@ -365,6 +368,8 @@ open class SessionPreferences(
             prefs.remove(aiWeeklyRemainingKey)
             prefs.remove(aiWeeklyLimitKey)
             prefs.remove(aiLastQuotaDateKey)
+            prefs.remove(quickAddUsedTodayKey)
+            prefs.remove(quickAddLastUsageDateKey)
         }
     }
 
@@ -586,5 +591,76 @@ open class SessionPreferences(
         )
         saveAiQuota(updated)
         return updated
+    }
+
+    /**
+     * Flow emitting how many times Quick Event Add has been used on the current local calendar day.
+     * Automatically emits `0` when the stored date is from a previous day.
+     */
+    open val quickAddUsedTodayFlow: kotlinx.coroutines.flow.Flow<Int> =
+        dataStore.data.map { prefs ->
+            val todayDate = currentLocalDateString()
+            val lastDate = prefs[quickAddLastUsageDateKey] ?: ""
+            if (todayDate.isNotBlank() && lastDate == todayDate) {
+                prefs[quickAddUsedTodayKey] ?: 0
+            } else {
+                0
+            }
+        }.distinctUntilChanged()
+
+    /**
+     * Returns the number of Quick Event Add usages recorded today.
+     *
+     * @return Count of usages for the current local date, or `0` on a new day.
+     */
+    open suspend fun getQuickAddUsedToday(): Int {
+        val prefs = dataStore.data.first()
+        val todayDate = currentLocalDateString()
+        val lastDate = prefs[quickAddLastUsageDateKey] ?: ""
+        return if (todayDate.isNotBlank() && lastDate == todayDate) {
+            prefs[quickAddUsedTodayKey] ?: 0
+        } else {
+            0
+        }
+    }
+
+    /**
+     * Checks whether the current user is allowed to perform another Quick Event Add action today.
+     * Premium users have unlimited usage; Free users get [DEFAULT_QUICK_ADD_DAILY_LIMIT_FREE] per day.
+     *
+     * @return `true` if allowed, `false` if the daily free quota is exhausted.
+     */
+    open suspend fun canUseQuickAdd(): Boolean {
+        if (isPremium()) return true
+        return getQuickAddUsedToday() < DEFAULT_QUICK_ADD_DAILY_LIMIT_FREE
+    }
+
+    /**
+     * Records a successful Quick Event Add usage for the current local day.
+     * Resets the counter to `1` if the previous usage was on an earlier date.
+     */
+    open suspend fun recordQuickAddUsage() {
+        val todayDate = currentLocalDateString()
+        dataStore.edit { prefs ->
+            val lastDate = prefs[quickAddLastUsageDateKey] ?: ""
+            val currentCount = if (todayDate.isNotBlank() && lastDate == todayDate) {
+                prefs[quickAddUsedTodayKey] ?: 0
+            } else {
+                0
+            }
+            prefs[quickAddUsedTodayKey] = currentCount + 1
+            if (todayDate.isNotBlank()) {
+                prefs[quickAddLastUsageDateKey] = todayDate
+            }
+        }
+    }
+
+    private fun currentLocalDateString(): String {
+        return try {
+            val nowMs = com.yusufteker.planora.core.utils.getCurrentTimeMs()
+            Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(TimeZone.currentSystemDefault()).date.toString()
+        } catch (_: Exception) {
+            ""
+        }
     }
 }
