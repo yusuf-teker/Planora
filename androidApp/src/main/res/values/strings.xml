@@ -53,6 +53,7 @@
     <string name="widget_month_name">Planora Month Calendar</string>
     <string name="widget_today_name">Today</string>
     <string name="widget_this_week">This Week</string>
+    <string name="widget_tab_week">Week</string>
     <string name="widget_month_desc">Full month calendar view with task dots and date navigation.</string>
     <string name="widget_today_desc">Today\'s agenda and active tasks.</string>
     <string name="widget_no_tasks_today">No tasks scheduled for today.</string>

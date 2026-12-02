@@ -436,6 +436,7 @@ class PlanoraTodayWidgetProvider : AppWidgetProvider(), KoinComponent {
         mode: String
     ) {
         val views = RemoteViews(context.packageName, R.layout.widget_today_tasks)
+        views.setViewVisibility(R.id.widget_today_date_sub, View.VISIBLE)
         views.setViewVisibility(R.id.widget_tasks_container, View.VISIBLE)
         views.setViewVisibility(R.id.widget_quick_add_container, View.GONE)
 
@@ -476,6 +477,7 @@ class PlanoraTodayWidgetProvider : AppWidgetProvider(), KoinComponent {
         val step = prefs.getInt(KEY_QUICK_STEP + appWidgetId, STEP_PRESETS)
 
         val views = RemoteViews(context.packageName, R.layout.widget_today_tasks)
+        views.setViewVisibility(R.id.widget_today_date_sub, View.GONE)
         views.setViewVisibility(R.id.widget_tasks_container, View.GONE)
         views.setViewVisibility(R.id.widget_quick_add_container, View.VISIBLE)
 

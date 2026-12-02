@@ -53,6 +53,7 @@
     <string name="widget_month_name">Planora Ay Takvimi</string>
     <string name="widget_today_name">Bugün</string>
     <string name="widget_this_week">Bu Hafta</string>
+    <string name="widget_tab_week">Hafta</string>
     <string name="widget_month_desc">Görev noktaları ve tarih gezintisi sunan tam ay takvimi görünümü.</string>
     <string name="widget_today_desc">Bugünün ajandası ve aktif görevleri.</string>
     <string name="widget_no_tasks_today">Bugün için planlanmış görev yok.</string>

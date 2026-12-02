@@ -5,13 +5,13 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_today_bg"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:padding="10dp">
 
     <!-- Header Section -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="8dp"
+        android:layout_marginBottom="4dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -26,9 +26,12 @@
                 android:id="@+id/widget_today_header"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="@string/widget_today_name"
                 android:textColor="#FFFFFF"
-                android:textSize="15sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -36,12 +39,14 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="1dp"
+                android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="31 Temmuz"
                 android:textColor="#9CA3AF"
-                android:textSize="11sp" />
+                android:textSize="10sp" />
         </LinearLayout>
 
-        <!-- Mode Toggle Tabs: Bugün / Bu Hafta / ⚡ Hızlı Ekle -->
+        <!-- Mode Toggle Tabs: Bugün / Hafta / ⚡ Hızlı Ekle -->
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -55,11 +60,13 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/widget_tab_selected"
-                android:paddingHorizontal="9dp"
-                android:paddingVertical="5dp"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="4dp"
                 android:text="@string/widget_today_name"
                 android:textColor="#FFFFFF"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -67,21 +74,23 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/widget_tab_unselected"
-                android:paddingHorizontal="9dp"
-                android:paddingVertical="5dp"
-                android:text="@string/widget_this_week"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="4dp"
+                android:text="@string/widget_tab_week"
                 android:textColor="#9CA3AF"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:textStyle="bold" />
 
             <ImageView
                 android:id="@+id/btn_mode_quick_add"
-                android:layout_width="28dp"
-                android:layout_height="26dp"
+                android:layout_width="26dp"
+                android:layout_height="22dp"
                 android:layout_marginStart="2dp"
                 android:background="@drawable/widget_tab_unselected"
                 android:contentDescription="@string/widget_quick_add_title"
-                android:padding="4dp"
+                android:padding="3dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_widget_bolt" />
         </LinearLayout>
@@ -145,7 +154,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="6dp"
+            android:layout_marginBottom="4dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -155,8 +164,9 @@
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="6dp"
                 android:background="@drawable/widget_chip_bg"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="3dp"
+                android:includeFontPadding="false"
+                android:paddingHorizontal="7dp"
+                android:paddingVertical="2dp"
                 android:text="←"
                 android:textColor="#FFFFFF"
                 android:textSize="11sp"
@@ -169,10 +179,11 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="@string/widget_quick_step_select_event"
                 android:textColor="#E5E7EB"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -180,8 +191,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/widget_chip_bg"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="3dp"
+                android:includeFontPadding="false"
+                android:paddingHorizontal="7dp"
+                android:paddingVertical="2dp"
                 android:text="✕"
                 android:textColor="#9CA3AF"
                 android:textSize="11sp"
@@ -345,18 +357,19 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="6dp"
+                android:layout_marginBottom="4dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <TextView
                     android:id="@+id/btn_day_prev"
-                    android:layout_width="26dp"
+                    android:layout_width="24dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="4dp"
                     android:background="@drawable/widget_chip_bg"
                     android:gravity="center"
-                    android:paddingVertical="5dp"
+                    android:includeFontPadding="false"
+                    android:paddingVertical="4dp"
                     android:text="‹"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp"
@@ -371,8 +384,9 @@
                     android:background="@drawable/widget_chip_selected_bg"
                     android:ellipsize="end"
                     android:gravity="center"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:paddingVertical="5dp"
+                    android:paddingVertical="4dp"
                     android:text="@string/widget_quick_today"
                     android:textColor="#FFFFFF"
                     android:textSize="10sp"
@@ -387,8 +401,9 @@
                     android:background="@drawable/widget_chip_bg"
                     android:ellipsize="end"
                     android:gravity="center"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:paddingVertical="5dp"
+                    android:paddingVertical="4dp"
                     android:text="@string/widget_quick_tomorrow"
                     android:textColor="#FFFFFF"
                     android:textSize="10sp"
@@ -403,19 +418,21 @@
                     android:background="@drawable/widget_chip_bg"
                     android:ellipsize="end"
                     android:gravity="center"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:paddingVertical="5dp"
+                    android:paddingVertical="4dp"
                     android:textColor="#FFFFFF"
                     android:textSize="10sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btn_day_next"
-                    android:layout_width="26dp"
+                    android:layout_width="24dp"
                     android:layout_height="wrap_content"
                     android:background="@drawable/widget_chip_bg"
                     android:gravity="center"
-                    android:paddingVertical="5dp"
+                    android:includeFontPadding="false"
+                    android:paddingVertical="4dp"
                     android:text="›"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp"
@@ -432,36 +449,42 @@
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_marginEnd="6dp"
-                    android:layout_weight="1"
+                    android:layout_marginEnd="5dp"
+                    android:layout_weight="46"
                     android:orientation="vertical">
 
                     <TextView
                         android:id="@+id/btn_slot_0"
                         android:layout_width="match_parent"
                         android:layout_height="0dp"
-                        android:layout_marginBottom="4dp"
+                        android:layout_marginBottom="3dp"
                         android:layout_weight="1"
                         android:background="@drawable/widget_chip_bg"
                         android:ellipsize="end"
                         android:gravity="center"
+                        android:includeFontPadding="false"
                         android:maxLines="1"
+                        android:minHeight="20dp"
+                        android:paddingHorizontal="4dp"
                         android:textColor="#FFFFFF"
-                        android:textSize="11sp"
+                        android:textSize="10.5sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/btn_slot_1"
                         android:layout_width="match_parent"
                         android:layout_height="0dp"
-                        android:layout_marginBottom="4dp"
+                        android:layout_marginBottom="3dp"
                         android:layout_weight="1"
                         android:background="@drawable/widget_chip_bg"
                         android:ellipsize="end"
                         android:gravity="center"
+                        android:includeFontPadding="false"
                         android:maxLines="1"
+                        android:minHeight="20dp"
+                        android:paddingHorizontal="4dp"
                         android:textColor="#FFFFFF"
-                        android:textSize="11sp"
+                        android:textSize="10.5sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -472,19 +495,22 @@
                         android:background="@drawable/widget_chip_bg"
                         android:ellipsize="end"
                         android:gravity="center"
+                        android:includeFontPadding="false"
                         android:maxLines="1"
+                        android:minHeight="20dp"
+                        android:paddingHorizontal="4dp"
                         android:textColor="#FFFFFF"
-                        android:textSize="11sp"
+                        android:textSize="10.5sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_weight="1"
+                    android:layout_weight="54"
                     android:background="@drawable/widget_item_bg"
                     android:orientation="vertical"
-                    android:padding="4dp">
+                    android:padding="3dp">
 
                     <!-- Row 1: Start time - / + -->
                     <LinearLayout
@@ -497,13 +523,14 @@
 
                         <TextView
                             android:id="@+id/btn_custom_start_minus"
-                            android:layout_width="24dp"
+                            android:layout_width="22dp"
                             android:layout_height="match_parent"
                             android:background="@drawable/widget_chip_bg"
                             android:gravity="center"
+                            android:includeFontPadding="false"
                             android:text="-"
                             android:textColor="#FFFFFF"
-                            android:textSize="13sp"
+                            android:textSize="12sp"
                             android:textStyle="bold" />
 
                         <TextView
@@ -512,6 +539,9 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:gravity="center"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:paddingHorizontal="2dp"
                             android:text="14:30"
                             android:textColor="#FFFFFF"
                             android:textSize="11sp"
@@ -519,13 +549,14 @@
 
                         <TextView
                             android:id="@+id/btn_custom_start_plus"
-                            android:layout_width="24dp"
+                            android:layout_width="22dp"
                             android:layout_height="match_parent"
                             android:background="@drawable/widget_chip_bg"
                             android:gravity="center"
+                            android:includeFontPadding="false"
                             android:text="+"
                             android:textColor="#FFFFFF"
-                            android:textSize="13sp"
+                            android:textSize="12sp"
                             android:textStyle="bold" />
                     </LinearLayout>
 
@@ -540,13 +571,14 @@
 
                         <TextView
                             android:id="@+id/btn_custom_end_minus"
-                            android:layout_width="24dp"
+                            android:layout_width="22dp"
                             android:layout_height="match_parent"
                             android:background="@drawable/widget_chip_bg"
                             android:gravity="center"
+                            android:includeFontPadding="false"
                             android:text="-"
                             android:textColor="#FFFFFF"
-                            android:textSize="13sp"
+                            android:textSize="12sp"
                             android:textStyle="bold" />
 
                         <TextView
@@ -555,6 +587,9 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:gravity="center"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:paddingHorizontal="2dp"
                             android:text="15:30"
                             android:textColor="#FFFFFF"
                             android:textSize="11sp"
@@ -562,13 +597,14 @@
 
                         <TextView
                             android:id="@+id/btn_custom_end_plus"
-                            android:layout_width="24dp"
+                            android:layout_width="22dp"
                             android:layout_height="match_parent"
                             android:background="@drawable/widget_chip_bg"
                             android:gravity="center"
+                            android:includeFontPadding="false"
                             android:text="+"
                             android:textColor="#FFFFFF"
-                            android:textSize="13sp"
+                            android:textSize="12sp"
                             android:textStyle="bold" />
                     </LinearLayout>
 
@@ -581,7 +617,9 @@
                         android:background="@drawable/widget_chip_selected_bg"
                         android:ellipsize="end"
                         android:gravity="center"
+                        android:includeFontPadding="false"
                         android:maxLines="1"
+                        android:paddingHorizontal="4dp"
                         android:text="✓ 14:30-15:30"
                         android:textColor="#FFFFFF"
                         android:textSize="10sp"
