@@ -102,7 +102,9 @@ data class ChallengeDto(
     val isGroup: Boolean = false,
     val myInviteStatus: String = "PENDING",
     val participants: List<ChallengeParticipantDto> = emptyList(),
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    val nextNudgeAvailableAtMs: Long? = null,
+    val nudgeCooldownRemainingSeconds: Long = 0L
 )
 
 @Serializable
@@ -156,7 +158,9 @@ data class ChallengesOverviewResponseDto(
 data class ChallengeNudgeResponseDto(
     val sent: Boolean,
     val nudgedCount: Int = 0,
-    val message: String = ""
+    val message: String = "",
+    val nextNudgeAvailableAtMs: Long? = null,
+    val retryAfterSeconds: Long = 0L
 )
 
 object HealthChallengeService {
@@ -164,7 +168,16 @@ object HealthChallengeService {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
     private val istanbulZone = ZoneId.of("Europe/Istanbul")
     private val nudgeCooldownMap = ConcurrentHashMap<String, Long>()
-    private const val NUDGE_COOLDOWN_MS = 6 * 60 * 60 * 1000L
+    internal const val NUDGE_COOLDOWN_MS = 6 * 60 * 60 * 1000L
+
+    internal fun computeNudgeCooldown(lastNudgeAtMs: Long?, nowMs: Long): Pair<Long?, Long> {
+        if (lastNudgeAtMs == null || lastNudgeAtMs <= 0L) return null to 0L
+        val unlockAtMs = lastNudgeAtMs + NUDGE_COOLDOWN_MS
+        val remainingMs = unlockAtMs - nowMs
+        if (remainingMs <= 0L) return null to 0L
+        val remainingSeconds = (remainingMs + 999L) / 1000L
+        return unlockAtMs to remainingSeconds
+    }
 
     data class DayEvaluationResult(
         val isQualified: Boolean,
@@ -776,17 +789,20 @@ object HealthChallengeService {
     suspend fun nudgeParticipants(currentUserId: Int, challengeId: String): ChallengeNudgeResponseDto {
         val cooldownKey = "$currentUserId:$challengeId"
         val nowMs = System.currentTimeMillis()
-        val lastNudge = nudgeCooldownMap[cooldownKey]
-        if (lastNudge != null && (nowMs - lastNudge) < NUDGE_COOLDOWN_MS) {
+        val cachedLastNudge = nudgeCooldownMap[cooldownKey]
+        val (cachedUnlockAtMs, cachedRemainingSec) = computeNudgeCooldown(cachedLastNudge, nowMs)
+        if (cachedUnlockAtMs != null) {
             return ChallengeNudgeResponseDto(
                 sent = false,
                 nudgedCount = 0,
-                message = "Aynı challenge için 6 saatte bir hatırlatma gönderebilirsin."
+                message = "Aynı challenge için 6 saatte bir hatırlatma gönderebilirsin.",
+                nextNudgeAvailableAtMs = cachedUnlockAtMs,
+                retryAfterSeconds = cachedRemainingSec
             )
         }
 
         val today = LocalDate.now(istanbulZone)
-        val (targetUserIds, senderName, challengeTitle) = dbQuery {
+        val (targetUserIds, senderName, challengeTitle, dbLastNudgeAt) = dbQuery {
             val chRow = HealthChallengesTable
                 .selectAll()
                 .where { HealthChallengesTable.id eq challengeId }
@@ -799,6 +815,11 @@ object HealthChallengeService {
             val pRows = loadParticipantsMap(listOf(challengeId))[challengeId].orEmpty()
             val me = pRows.firstOrNull { it.userId == currentUserId && it.inviteStatus == "ACCEPTED" }
                 ?: throw IllegalArgumentException("Bu challenge'ın aktif katılımcısı değilsin.")
+
+            val (_, dbCooldownRemainingSec) = computeNudgeCooldown(me.lastNudgeAt, nowMs)
+            if (dbCooldownRemainingSec > 0L) {
+                return@dbQuery NudgeLookupResult(emptyList(), "", ch.title, me.lastNudgeAt)
+            }
 
             val startLocal = ch.startDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: today
             val roundNum = computeCurrentRoundNumber(ch, today)
@@ -813,7 +834,22 @@ object HealthChallengeService {
 
             val finalTargets = if (behindUsers.isNotEmpty()) behindUsers else otherAccepted.map { it.userId }
             val sender = UserEntity.findById(currentUserId)?.name ?: me.userId.toString()
-            Triple(finalTargets, sender, ch.title)
+            NudgeLookupResult(finalTargets, sender, ch.title, me.lastNudgeAt)
+        }
+
+        val effectiveLastNudge = maxOf(cachedLastNudge ?: 0L, dbLastNudgeAt ?: 0L).takeIf { it > 0L }
+        val (unlockAtMs, remainingSec) = computeNudgeCooldown(effectiveLastNudge, nowMs)
+        if (unlockAtMs != null) {
+            if (effectiveLastNudge != null) {
+                nudgeCooldownMap[cooldownKey] = effectiveLastNudge
+            }
+            return ChallengeNudgeResponseDto(
+                sent = false,
+                nudgedCount = 0,
+                message = "Aynı challenge için 6 saatte bir hatırlatma gönderebilirsin.",
+                nextNudgeAvailableAtMs = unlockAtMs,
+                retryAfterSeconds = remainingSec
+            )
         }
 
         if (targetUserIds.isEmpty()) {
@@ -825,6 +861,14 @@ object HealthChallengeService {
         }
 
         nudgeCooldownMap[cooldownKey] = nowMs
+        dbQuery {
+            HealthChallengeParticipantsTable.update({
+                (HealthChallengeParticipantsTable.challengeId eq challengeId) and
+                    (HealthChallengeParticipantsTable.userId eq currentUserId)
+            }) {
+                it[lastNudgeAt] = nowMs
+            }
+        }
         val cleanName = senderName.substringBefore(" ").ifBlank { senderName }
         FcmService.sendPushToUsers(
             userIds = targetUserIds,
@@ -843,9 +887,18 @@ object HealthChallengeService {
         return ChallengeNudgeResponseDto(
             sent = true,
             nudgedCount = targetUserIds.size,
-            message = "${targetUserIds.size} kişiye hatırlatma gönderildi ⚡"
+            message = "${targetUserIds.size} kişiye hatırlatma gönderildi ⚡",
+            nextNudgeAvailableAtMs = nowMs + NUDGE_COOLDOWN_MS,
+            retryAfterSeconds = NUDGE_COOLDOWN_MS / 1000L
         )
     }
+
+    private data class NudgeLookupResult(
+        val targetUserIds: List<Int>,
+        val senderName: String,
+        val challengeTitle: String,
+        val dbLastNudgeAt: Long?
+    )
 
     // ───────────────────────────────────────────────────────────────
     // Internal Database Records & Helpers
@@ -877,7 +930,8 @@ object HealthChallengeService {
         val roundPoints: Int,
         val weekStars: Int,
         val totalQualifiedDays: Int,
-        val totalMetricValue: Int
+        val totalMetricValue: Int,
+        val lastNudgeAt: Long? = null
     )
 
     private data class UserSummary(
@@ -921,7 +975,8 @@ object HealthChallengeService {
                     roundPoints = it[HealthChallengeParticipantsTable.roundPoints],
                     weekStars = it[HealthChallengeParticipantsTable.weekStars],
                     totalQualifiedDays = it[HealthChallengeParticipantsTable.totalQualifiedDays],
-                    totalMetricValue = it[HealthChallengeParticipantsTable.totalMetricValue]
+                    totalMetricValue = it[HealthChallengeParticipantsTable.totalMetricValue],
+                    lastNudgeAt = it[HealthChallengeParticipantsTable.lastNudgeAt]
                 )
             }
             .groupBy { it.challengeId }
@@ -1290,8 +1345,18 @@ object HealthChallengeService {
                     .thenByDescending { it.isCurrentUser }
             )
 
-        val myInviteStatus = pRows.firstOrNull { it.userId == currentUserId }?.inviteStatus ?: "PENDING"
+        val myParticipantRecord = pRows.firstOrNull { it.userId == currentUserId }
+        val myInviteStatus = myParticipantRecord?.inviteStatus ?: "PENDING"
         val nonDeclinedCount = pRows.count { it.inviteStatus != "DECLINED" && it.inviteStatus != "LEFT" }
+        val lastNudge = maxOf(
+            myParticipantRecord?.lastNudgeAt ?: 0L,
+            nudgeCooldownMap["$currentUserId:${ch.id}"] ?: 0L
+        ).takeIf { it > 0L }
+        val (nextNudgeAt, cooldownSec) = if (ch.status == "ACTIVE") {
+            computeNudgeCooldown(lastNudge, System.currentTimeMillis())
+        } else {
+            null to 0L
+        }
 
         return ChallengeDto(
             id = ch.id,
@@ -1313,7 +1378,9 @@ object HealthChallengeService {
             isGroup = nonDeclinedCount >= 3 || pRows.size >= 3,
             myInviteStatus = myInviteStatus,
             participants = participantDtos,
-            createdAt = ch.createdAt
+            createdAt = ch.createdAt,
+            nextNudgeAvailableAtMs = nextNudgeAt,
+            nudgeCooldownRemainingSeconds = cooldownSec
         )
     }
 

@@ -127,4 +127,22 @@ class HealthChallengeServiceTest {
         assertNull(exactTie.winnerUserId)
         assertTrue(exactTie.isTie)
     }
+
+    @Test
+    fun `computeNudgeCooldown enforces 6 hour window and returns remaining seconds`() {
+        val (nullUnlock, nullSec) = HealthChallengeService.computeNudgeCooldown(null, 1_000_000L)
+        assertNull(nullUnlock)
+        assertEquals(0L, nullSec)
+
+        val now = 1_700_000_000_000L
+        val lastNudge = now - (5L * 60L * 60L * 1000L) // 5 hours ago -> 1 hour left
+        val (activeUnlock, activeSec) = HealthChallengeService.computeNudgeCooldown(lastNudge, now)
+        assertEquals(lastNudge + HealthChallengeService.NUDGE_COOLDOWN_MS, activeUnlock)
+        assertEquals(3600L, activeSec)
+
+        val expiredLastNudge = now - HealthChallengeService.NUDGE_COOLDOWN_MS - 1L
+        val (expiredUnlock, expiredSec) = HealthChallengeService.computeNudgeCooldown(expiredLastNudge, now)
+        assertNull(expiredUnlock)
+        assertEquals(0L, expiredSec)
+    }
 }

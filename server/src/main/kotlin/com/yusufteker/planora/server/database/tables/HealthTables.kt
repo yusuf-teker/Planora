@@ -191,6 +191,7 @@ object HealthChallengeParticipantsTable : org.jetbrains.exposed.dao.id.IntIdTabl
     val totalMetricValue = integer("total_metric_value").default(0)
     val joinedAt = long("joined_at").nullable()
     val respondedAt = long("responded_at").nullable()
+    val lastNudgeAt = long("last_nudge_at").nullable()
 
     init {
         uniqueIndex(challengeId, userId)
