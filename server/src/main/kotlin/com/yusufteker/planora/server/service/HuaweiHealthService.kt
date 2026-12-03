@@ -332,6 +332,7 @@ object HuaweiHealthService {
             ?: existingRow?.refreshToken.orEmpty()
         val expiresInSec = parsed["expires_in"]?.jsonPrimitive?.longOrNull ?: 3600L
         val scope = parsed.stringOrNull("scope") ?: resolvedScopes()
+        println("[HuaweiHealthService] OAuth token saved userId=$userId grantedScopes=$scope")
         val nowMs = System.currentTimeMillis()
         val expiresAt = nowMs + (expiresInSec.coerceAtLeast(60L) * 1000L)
         val baseUrl = existingRow?.apiBaseUrl ?: AppConfig.huaweiApiBaseUrl.ifBlank { DEFAULT_REGION_BASE_URL }
@@ -488,10 +489,14 @@ object HuaweiHealthService {
         val endMs = nowMs
 
         val warnings = mutableListOf<String>()
-        val workouts = mutableListOf<HuaweiDeviceWorkoutDto>()
+        val primaryWorkouts = mutableListOf<HuaweiDeviceWorkoutDto>()
+        val manualWorkouts = mutableListOf<HuaweiDeviceWorkoutDto>()
         var needsReauth = false
+        var activityRecordsForbidden = false
+        var activityRecordsErrorSummary: String? = null
+        val hasActivityRecordScope = tokenRow.scope?.contains("activityrecord.read", ignoreCase = true) == true
 
-        // 1. Fetch structured Activity Records (Workouts)
+        // 1a. Fetch structured Activity Records (real workouts, courses, fitness equipment, auto-detected)
         var cursor: String? = null
         var pageCount = 0
         do {
@@ -504,17 +509,80 @@ object HuaweiHealthService {
                     break
                 }
                 is HuaweiApiCallResult.HttpError -> {
-                    warnings.add("activityRecords (${res.statusCode}): ${extractHuaweiErrorSummary(res.body)}")
+                    println("[HuaweiSync] userId=$userId activityRecords HTTP ${res.statusCode}: ${res.body.take(300)}")
+                    if (res.statusCode == 403) {
+                        activityRecordsForbidden = true
+                        activityRecordsErrorSummary = extractHuaweiErrorSummary(res.body)
+                    } else {
+                        warnings.add("activityRecords (${res.statusCode}): ${extractHuaweiErrorSummary(res.body)}")
+                    }
                     break
                 }
                 is HuaweiApiCallResult.Success -> {
                     val (pageWorkouts, nextCursor) = parseActivityRecordsWithCursor(res.body, zone)
-                    workouts.addAll(pageWorkouts)
+                    primaryWorkouts.addAll(pageWorkouts)
                     cursor = nextCursor
                 }
             }
             pageCount++
-        } while (!cursor.isNullOrBlank() && pageCount < 5)
+        } while (!cursor.isNullOrBlank() && pageCount < 15)
+
+        // 1b. Fetch manually entered workouts (sourceType=2), which Huawei Health Kit v2 omits when sourceType is unset
+        if (!needsReauth && !activityRecordsForbidden) {
+            var manualCursor: String? = null
+            var manualPageCount = 0
+            do {
+                val cursorQuery = manualCursor?.takeIf { it.isNotBlank() }?.let { "&cursor=${urlEncode(it)}" } ?: ""
+                val manualPath = "/healthkit/v2/activityRecords?startTime=$startMs&endTime=$endMs&sourceType=2$cursorQuery"
+                when (val res = executeHuaweiRequest(userId, "GET", manualPath)) {
+                    is HuaweiApiCallResult.NeedsReauth -> {
+                        needsReauth = true
+                        warnings.add(res.reason)
+                        break
+                    }
+                    is HuaweiApiCallResult.HttpError -> {
+                        println("[HuaweiSync] userId=$userId activityRecords sourceType=2 HTTP ${res.statusCode}: ${res.body.take(200)}")
+                        break
+                    }
+                    is HuaweiApiCallResult.Success -> {
+                        val (pageWorkouts, nextCursor) = parseActivityRecordsWithCursor(res.body, zone)
+                        manualWorkouts.addAll(pageWorkouts)
+                        manualCursor = nextCursor
+                    }
+                }
+                manualPageCount++
+            } while (!manualCursor.isNullOrBlank() && manualPageCount < 5)
+        }
+
+        // 1c. Fallback via sampleSet:polymerize groupByActivityFragment (uses activity.read when activityrecord.read returns 403)
+        if (!needsReauth && activityRecordsForbidden) {
+            var fallbackWorkouts: List<HuaweiDeviceWorkoutDto> = emptyList()
+            val fragmentBody = buildActivityFragmentPolymerizeRequestJson(startMs, endMs)
+            when (val res = executeHuaweiRequest(userId, "POST", "/healthkit/v2/sampleSet:polymerize", fragmentBody)) {
+                is HuaweiApiCallResult.NeedsReauth -> {
+                    needsReauth = true
+                    warnings.add(res.reason)
+                }
+                is HuaweiApiCallResult.Success -> {
+                    fallbackWorkouts = parseActivityFragmentPolymerizeJson(res.body, zone)
+                    primaryWorkouts.addAll(fallbackWorkouts)
+                    println("[HuaweiSync] userId=$userId activityFragment fallback returned ${fallbackWorkouts.size} workouts")
+                }
+                is HuaweiApiCallResult.HttpError -> {
+                    println("[HuaweiSync] userId=$userId activityFragment fallback HTTP ${res.statusCode}: ${res.body.take(250)}")
+                }
+            }
+            if (!needsReauth && fallbackWorkouts.isEmpty()) {
+                val warningText = if (!hasActivityRecordScope) {
+                    "activityRecords (403_scope_not_approved): activityrecord.read not granted (${activityRecordsErrorSummary ?: "403"})"
+                } else {
+                    "activityRecords (403): ${activityRecordsErrorSummary ?: "Forbidden"}"
+                }
+                warnings.add(warningText)
+            }
+        }
+
+        val workouts = mergeAndDeduplicateActivityRecords(primaryWorkouts, manualWorkouts)
 
         if (needsReauth) {
             return HuaweiSyncResponse(
@@ -613,6 +681,13 @@ object HuaweiHealthService {
         }
 
         updateLastSyncedAt(userId, nowMs)
+
+        val workoutSummaryLog = workouts.joinToString { "${it.category}:${it.durationMinutes}m/${it.caloriesBurned}kcal:${it.date}" }
+        println(
+            "[HuaweiSync] userId=$userId range=$startMs..$endMs grantedScopes=${tokenRow.scope} structured=${workouts.size} " +
+                "(primary=${primaryWorkouts.size}, manual=${manualWorkouts.size}) [$workoutSummaryLog] " +
+                "dailyBuckets=${dailySummaryBuckets.size} weights=${weights.size} warnings=$warnings"
+        )
 
         return HuaweiSyncResponse(
             connected = true,
@@ -718,10 +793,37 @@ object HuaweiHealthService {
         }
     }
 
+    internal fun normalizeDurationMillis(raw: Long): Long {
+        return when {
+            raw <= 0L -> 0L
+            raw > 1_000_000_000L -> raw / 1_000_000L
+            else -> raw
+        }
+    }
+
     internal fun parseActivityRecordsJson(
         jsonString: String,
         zone: ZoneId = ZoneId.of("Europe/Istanbul")
     ): List<HuaweiDeviceWorkoutDto> = parseActivityRecordsWithCursor(jsonString, zone).first
+
+    internal fun mergeAndDeduplicateActivityRecords(
+        primary: List<HuaweiDeviceWorkoutDto>,
+        manual: List<HuaweiDeviceWorkoutDto>
+    ): List<HuaweiDeviceWorkoutDto> {
+        val merged = mutableListOf<HuaweiDeviceWorkoutDto>()
+        val seenIds = hashSetOf<String>()
+        val seenWindowKeys = hashSetOf<String>()
+        for (record in primary + manual) {
+            val windowKey = "${record.startTimeMillis}_${record.endTimeMillis}_${record.category}"
+            if (seenIds.contains(record.externalId) || seenWindowKeys.contains(windowKey)) {
+                continue
+            }
+            seenIds.add(record.externalId)
+            seenWindowKeys.add(windowKey)
+            merged.add(record)
+        }
+        return merged
+    }
 
     internal fun parseActivityRecordsWithCursor(
         jsonString: String,
@@ -746,7 +848,16 @@ object HuaweiHealthService {
             val endMs = normalizeTimestampMillis(rawEnd).let { if (it >= startMs) it else startMs }
             if (startMs <= 0L) return@mapNotNull null
 
-            val durationMinutes = (((endMs - startMs) / 60_000.0).roundToInt()).coerceAtLeast(1)
+            val rawActiveTime = obj.longOrNull("activeTime") ?: 0L
+            val activeTimeMs = normalizeDurationMillis(rawActiveTime)
+            val effectiveDurationMs = if (
+                activeTimeMs > 0L && (endMs <= startMs || activeTimeMs <= (endMs - startMs) + 60_000L)
+            ) {
+                activeTimeMs
+            } else {
+                endMs - startMs
+            }
+            val durationMinutes = ((effectiveDurationMs / 60_000.0).roundToInt()).coerceAtLeast(1)
             val dateIso = Instant.ofEpochMilli(startMs).atZone(zone).toLocalDate().toString()
 
             val activityTypeInt = obj["activityType"]?.jsonPrimitive?.intOrNull
@@ -794,16 +905,75 @@ object HuaweiHealthService {
                 }
             }
 
+            // Fallback: some Huawei watch/equipment workouts carry metrics inside details[].samplePoints[]
+            val detailsArray = obj["details"] as? JsonArray
+            if (detailsArray != null && (caloriesBurned <= 0 || distanceMeters == null || steps == null || avgHeartRateBpm == null)) {
+                var detailCaloriesSum = 0.0
+                var detailDistanceSum = 0.0
+                var detailStepsSum = 0.0
+                val detailHeartRates = mutableListOf<Int>()
+
+                detailsArray.forEach { detailElem ->
+                    val detailObj = detailElem as? JsonObject ?: return@forEach
+                    val detailDtName = (detailObj.stringOrNull("dataTypeName")
+                        ?: detailObj.stringOrNull("dataCollectorId"))?.lowercase().orEmpty()
+                    val samplePoints = (detailObj["samplePoints"] as? JsonArray).orEmpty()
+                    samplePoints.forEach { spElem ->
+                        val spObj = spElem as? JsonObject ?: return@forEach
+                        val ptDtName = (spObj.stringOrNull("dataTypeName") ?: detailDtName).lowercase()
+                        val values = (spObj["value"] as? JsonArray).orEmpty()
+                        when {
+                            ptDtName.contains("calories") -> {
+                                val kcal = findFieldNumericValue(values, listOf("calories_total", "calories", "total", "calorie"))
+                                if (kcal != null && kcal > 0.0) detailCaloriesSum += kcal
+                            }
+                            ptDtName.contains("distance") -> {
+                                val dist = findFieldNumericValue(values, listOf("distance", "distance_delta", "distance_total", "total"))
+                                if (dist != null && dist > 0.0) detailDistanceSum += dist
+                            }
+                            ptDtName.contains("steps") -> {
+                                val st = findFieldNumericValue(values, listOf("steps", "steps_delta", "steps_total", "step", "total"))
+                                if (st != null && st > 0.0) detailStepsSum += st
+                            }
+                            ptDtName.contains("heart_rate") -> {
+                                val hr = findFieldNumericValue(values, listOf("avg", "bpm", "heart_rate"))
+                                val rounded = hr?.roundToInt()
+                                if (rounded != null && rounded in 40..230) detailHeartRates.add(rounded)
+                            }
+                        }
+                    }
+                }
+
+                if (caloriesBurned <= 0 && detailCaloriesSum > 0.0) {
+                    caloriesBurned = detailCaloriesSum.roundToInt()
+                }
+                if (distanceMeters == null && detailDistanceSum > 0.0) {
+                    distanceMeters = detailDistanceSum
+                }
+                if (steps == null && detailStepsSum > 0.0) {
+                    steps = detailStepsSum.roundToInt()
+                }
+                if (avgHeartRateBpm == null && detailHeartRates.isNotEmpty()) {
+                    avgHeartRateBpm = detailHeartRates.average().roundToInt().takeIf { it in 40..230 }
+                }
+            }
+
             val category = mapHuaweiActivityType(
                 activityType = activityTypeInt,
                 rawTitle = listOfNotNull(activityTypeStr, name, desc).joinToString(" ")
             )
 
+            if (category == "OTHER") {
+                println("[HuaweiSync] unmapped activityType=$activityTypeInt ($activityTypeStr) name=$name desc=$desc id=$rawId")
+            }
+
+            val sanitizedTitle = sanitizeHuaweiWorkoutTitle(desc ?: name)
+
             HuaweiDeviceWorkoutDto(
                 externalId = rawId ?: "hw_act_${startMs}",
                 date = dateIso,
                 category = category,
-                customTitle = desc ?: name,
+                customTitle = sanitizedTitle,
                 durationMinutes = durationMinutes,
                 caloriesBurned = caloriesBurned.coerceIn(0, 15_000),
                 distanceMeters = distanceMeters,
@@ -819,6 +989,14 @@ object HuaweiHealthService {
         val hasMore = root["hasMoreData"]?.jsonPrimitive?.booleanOrNull == true
         val nextCursor = if (hasMore) root.stringOrNull("cursor") else null
         return workouts to nextCursor
+    }
+
+    private fun sanitizeHuaweiWorkoutTitle(raw: String?): String? {
+        val trimmed = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val lower = trimmed.lowercase()
+        if (lower in setOf("null", "unknown", "workout", "exercise", "other")) return null
+        if (trimmed.all { it.isDigit() }) return null
+        return trimmed
     }
 
     internal fun parseDailySummaryPolymerizeJson(
@@ -892,6 +1070,92 @@ object HuaweiHealthService {
         }
 
         return byDate.values.toList()
+    }
+
+    internal fun parseActivityFragmentPolymerizeJson(
+        jsonString: String,
+        zone: ZoneId = ZoneId.of("Europe/Istanbul")
+    ): List<HuaweiDeviceWorkoutDto> {
+        if (jsonString.isBlank()) return emptyList()
+        val root = runCatching { json.parseToJsonElement(jsonString).jsonObject }.getOrNull()
+            ?: return emptyList()
+        val groups = (root["group"] as? JsonArray).orEmpty()
+        val nonWorkoutTypes = setOf(0, 3, 4, 72, 109, 110, 111)
+
+        return groups.mapNotNull { groupElem ->
+            val groupObj = groupElem as? JsonObject ?: return@mapNotNull null
+            val startMs = normalizeTimestampMillis(groupObj.longOrNull("startTime") ?: 0L)
+            val endMs = normalizeTimestampMillis(groupObj.longOrNull("endTime") ?: startMs)
+                .let { if (it >= startMs) it else startMs }
+            if (startMs <= 0L) return@mapNotNull null
+
+            val activityTypeInt = groupObj["activityType"]?.jsonPrimitive?.intOrNull
+                ?: groupObj["activityTypeId"]?.jsonPrimitive?.intOrNull
+            if (activityTypeInt != null && activityTypeInt in nonWorkoutTypes) {
+                return@mapNotNull null
+            }
+            val activityTypeStr = groupObj.stringOrNull("activityType")
+                ?: groupObj.stringOrNull("activityTypeName")
+
+            var caloriesSum = 0.0
+            var stepsSum = 0.0
+            var distanceSum = 0.0
+            val heartRates = mutableListOf<Int>()
+
+            val sampleSets = (groupObj["sampleSet"] as? JsonArray).orEmpty()
+            for (setElem in sampleSets) {
+                val setObj = setElem as? JsonObject ?: continue
+                val setDataType = (setObj.stringOrNull("dataTypeName")
+                    ?: setObj.stringOrNull("dataCollectorId"))?.lowercase().orEmpty()
+                val points = (setObj["samplePoints"] as? JsonArray).orEmpty()
+                for (ptElem in points) {
+                    val ptObj = ptElem as? JsonObject ?: continue
+                    val dtName = (ptObj.stringOrNull("dataTypeName") ?: setDataType).lowercase()
+                    val values = (ptObj["value"] as? JsonArray).orEmpty()
+                    when {
+                        dtName.contains("calories") -> {
+                            val v = findFieldNumericValue(values, listOf("calories", "calories_total", "total"))
+                            if (v != null && v > 0.0) caloriesSum += v
+                        }
+                        dtName.contains("steps") -> {
+                            val v = findFieldNumericValue(values, listOf("steps", "steps_delta", "steps_total", "total"))
+                            if (v != null && v > 0.0) stepsSum += v
+                        }
+                        dtName.contains("distance") -> {
+                            val v = findFieldNumericValue(values, listOf("distance", "distance_delta", "distance_total", "total"))
+                            if (v != null && v > 0.0) distanceSum += v
+                        }
+                        dtName.contains("heart_rate") -> {
+                            val hr = findFieldNumericValue(values, listOf("avg", "bpm", "heart_rate"))?.roundToInt()
+                            if (hr != null && hr in 40..230) heartRates.add(hr)
+                        }
+                    }
+                }
+            }
+
+            val durationMinutes = (((endMs - startMs) / 60_000.0).roundToInt()).coerceAtLeast(1)
+            if (durationMinutes < 3 && caloriesSum <= 0.0) return@mapNotNull null
+
+            val category = mapHuaweiActivityType(activityTypeInt, activityTypeStr)
+            val dateIso = Instant.ofEpochMilli(startMs).atZone(zone).toLocalDate().toString()
+            val avgHr = heartRates.takeIf { it.isNotEmpty() }?.average()?.roundToInt()?.takeIf { it in 40..230 }
+
+            HuaweiDeviceWorkoutDto(
+                externalId = "hw_frag_$startMs",
+                date = dateIso,
+                category = category,
+                customTitle = null,
+                durationMinutes = durationMinutes,
+                caloriesBurned = caloriesSum.roundToInt().coerceIn(0, 15_000),
+                distanceMeters = distanceSum.takeIf { it > 0.0 },
+                steps = stepsSum.roundToInt().takeIf { it > 0 },
+                avgHeartRateBpm = avgHr,
+                startTimeMillis = startMs,
+                endTimeMillis = endMs,
+                sourcePackage = "com.huawei.health",
+                sourceName = "Huawei Health"
+            )
+        }
     }
 
     internal fun subtractWorkoutsFromDailySummaries(
@@ -1011,20 +1275,45 @@ object HuaweiHealthService {
             text.contains("pilates") -> "PILATES"
             text.contains("yoga") || text.contains("stretch") || text.contains("esneme") -> "YOGA"
             text.contains("swim") || text.contains("yüzme") || text.contains("yuzme") || text.contains("pool") -> "SWIMMING"
-            text.contains("elliptical") || text.contains("eliptik") -> "ELLIPTICAL"
-            text.contains("rowing") || text.contains("kürek") || text.contains("kurek") -> "ROWING"
-            text.contains("cycling") || text.contains("biking") || text.contains("bike") || text.contains("spin") || text.contains("bisiklet") -> "CYCLING"
-            text.contains("hiking") || text.contains("trekking") || text.contains("mountaineering") || text.contains("doğa yürüyüş") -> "HIKING"
-            text.contains("hiit") || text.contains("interval") || text.contains("crossfit") || text.contains("tabata") || text.contains("jump rope") || text.contains("rope skipping") -> "HIIT"
-            text.contains("boxing") || text.contains("martial") || text.contains("karate") || text.contains("taekwondo") || text.contains("judo") || text.contains("kickbox") || text.contains("mma") || text.contains("boks") -> "MARTIAL_ARTS"
+            // Check ELLIPTICAL before CYCLING so "eliptik bisiklet" maps to ELLIPTICAL
+            text.contains("elliptical") || text.contains("eliptik") ||
+                text.contains("cross trainer") || text.contains("cross_trainer") ||
+                text.contains("crosstrainer") || text.contains("orbitrek") -> "ELLIPTICAL"
+            text.contains("rowing") || text.contains("kürek") || text.contains("kurek") ||
+                text.contains("ergometer") -> "ROWING"
+            text.contains("indoor_cycling") || text.contains("outdoor_cycling") ||
+                text.contains("spinning") || text.contains("cycling") ||
+                text.contains("biking") || text.contains("bike") ||
+                text.contains("spin") || text.contains("bisiklet") -> "CYCLING"
+            text.contains("hiking") || text.contains("trekking") || text.contains("mountaineering") ||
+                text.contains("doğa yürüyüş") || text.contains("doga yuruyus") -> "HIKING"
+            text.contains("hiit") || text.contains("interval") || text.contains("crossfit") ||
+                text.contains("tabata") || text.contains("jump rope") || text.contains("rope skipping") -> "HIIT"
+            text.contains("boxing") || text.contains("martial") || text.contains("karate") ||
+                text.contains("taekwondo") || text.contains("judo") || text.contains("kickbox") ||
+                text.contains("mma") || text.contains("boks") -> "MARTIAL_ARTS"
             text.contains("dance") || text.contains("zumba") || text.contains("ballet") || text.contains("dans") -> "DANCE"
-            text.contains("calisthenics") || text.contains("core training") || text.contains("core_training") || text.contains("gymnastics") || text.contains("aerobics") -> "CALISTHENICS"
-            text.contains("strength") || text.contains("weight") || text.contains("bodybuilding") || text.contains("fitness") || text.contains("ağırlık") -> "STRENGTH"
-            text.contains("treadmill") || text.contains("running") || text.contains("jogging") || text.contains("run") || text.contains("koşu") -> "RUNNING"
-            text.contains("walking") || text.contains("walk") || text.contains("yürüyüş") -> "WALKING"
+            text.contains("calisthenics") || text.contains("core training") || text.contains("core_training") ||
+                text.contains("gymnastics") || text.contains("aerobics") -> "CALISTHENICS"
+            text.contains("strength") || text.contains("weight") || text.contains("weightlifting") ||
+                text.contains("bodybuilding") || text.contains("fitness") ||
+                text.contains("ağırlık") || text.contains("agirlik") || text.contains("kuvvet") ||
+                text.contains("dambıl") || text.contains("dambil") || text.contains("halter") ||
+                text.contains("gym") || text.contains("functional") || text.contains("resistance") ||
+                text.contains("free_training") || text.contains("free training") ||
+                text.contains("vücut geliştirme") || text.contains("vucut gelistirme") ||
+                text.contains("bench") || text.contains("squat") || text.contains("deadlift") -> "STRENGTH"
+            text.contains("treadmill") || text.contains("running") || text.contains("jogging") ||
+                text.contains("run") || text.contains("koşu") || text.contains("kosu") ||
+                text.contains("koşu bandı") || text.contains("kosu bandi") -> "RUNNING"
+            text.contains("walking") || text.contains("walk") ||
+                text.contains("yürüyüş") || text.contains("yuruyus") -> "WALKING"
             else -> when (activityType) {
+                17 -> "ELLIPTICAL"
                 21 -> "BASKETBALL"
                 56, 57 -> "RUNNING"
+                78, 91, 92 -> "STRENGTH"
+                82 -> "SWIMMING"
                 90, 97 -> "WALKING"
                 117 -> "DANCE"
                 118 -> "CALISTHENICS"
@@ -1116,6 +1405,32 @@ object HuaweiHealthService {
     // ─────────────────────────────────────────────────────────────
     // JSON & HTTP Formatting Helpers
     // ─────────────────────────────────────────────────────────────
+
+    internal fun buildActivityFragmentPolymerizeRequestJson(
+        startMs: Long,
+        endMs: Long,
+        minDurationMs: Long = 180_000L
+    ): String {
+        val obj = buildJsonObject {
+            putJsonArray("polymerizeWith") {
+                listOf(
+                    "com.huawei.continuous.calories.burnt",
+                    "com.huawei.continuous.steps.delta",
+                    "com.huawei.continuous.distance.delta"
+                ).forEach { name ->
+                    addJsonObject {
+                        put("dataTypeName", name)
+                    }
+                }
+            }
+            put("startTime", startMs)
+            put("endTime", endMs)
+            putJsonObject("groupByActivityFragment") {
+                put("minDuration", minDurationMs)
+            }
+        }
+        return json.encodeToString(obj)
+    }
 
     private fun buildPolymerizeRequestJson(
         dataTypeNames: List<String>,

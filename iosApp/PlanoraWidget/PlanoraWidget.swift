@@ -170,21 +170,19 @@ private enum WidgetStore {
         let total = (comps.hour ?? 12) * 60 + (comps.minute ?? 0)
         // Round to nearest 30 minutes (e.g. 14:34 -> 14:30, 14:46 -> 15:00)
         let rounded = ((total + 15) / 30) * 30
-        return rounded % 1440
+        return min(max(rounded, 0), 1380)
     }
 
     static func customStartMinutes(_ ctx: String) -> Int {
-        if let val = defaults.object(forKey: customStartKey(ctx)) as? Int {
-            return val
-        }
-        return defaultCustomStartMinutes()
+        let raw = (defaults.object(forKey: customStartKey(ctx)) as? Int) ?? defaultCustomStartMinutes()
+        return min(max(raw, 0), 1380)
     }
 
     static func customEndMinutes(_ ctx: String) -> Int {
-        if let val = defaults.object(forKey: customEndKey(ctx)) as? Int {
-            return val
-        }
-        return (customStartMinutes(ctx) + 60) % 1440
+        let start = customStartMinutes(ctx)
+        let minEnd = min(start + 30, 1410)
+        let rawEnd = (defaults.object(forKey: customEndKey(ctx)) as? Int) ?? min(start + 60, 1410)
+        return min(max(rawEnd, minEnd), 1410)
     }
 
     static func formatMinutes(_ totalMinutes: Int) -> String {
@@ -311,7 +309,7 @@ struct QuickAddSelectPresetIntent: AppIntent {
         d.set(0, forKey: WidgetStore.dayOffsetKey(contextKey))
         let startMins = WidgetStore.defaultCustomStartMinutes()
         d.set(startMins, forKey: WidgetStore.customStartKey(contextKey))
-        d.set((startMins + 60) % 1440, forKey: WidgetStore.customEndKey(contextKey))
+        d.set(min(startMins + 60, 1410), forKey: WidgetStore.customEndKey(contextKey))
         if !defaultRoomId.isEmpty { d.set(defaultRoomId, forKey: WidgetStore.roomIdKey(contextKey)) }
         else { d.removeObject(forKey: WidgetStore.roomIdKey(contextKey)) }
         d.set("day_time", forKey: WidgetStore.stepKey(contextKey))
@@ -387,14 +385,17 @@ struct QuickAddAdjustCustomTimeIntent: AppIntent {
         let d = WidgetStore.defaults
         if isStart {
             let currentStart = WidgetStore.customStartMinutes(contextKey)
-            let newStart = ((currentStart + deltaMinutes) % 1440 + 1440) % 1440
-            d.set(newStart, forKey: WidgetStore.customStartKey(contextKey))
-            if d.object(forKey: WidgetStore.customEndKey(contextKey)) == nil {
-                d.set((newStart + 60) % 1440, forKey: WidgetStore.customEndKey(contextKey))
-            }
-        } else {
             let currentEnd = WidgetStore.customEndMinutes(contextKey)
-            let newEnd = ((currentEnd + deltaMinutes) % 1440 + 1440) % 1440
+            let newStart = min(max(currentStart + deltaMinutes, 0), 1380)
+            let minEnd = min(newStart + 30, 1410)
+            let newEnd = currentEnd < minEnd ? minEnd : currentEnd
+            d.set(newStart, forKey: WidgetStore.customStartKey(contextKey))
+            d.set(newEnd, forKey: WidgetStore.customEndKey(contextKey))
+        } else {
+            let currentStart = WidgetStore.customStartMinutes(contextKey)
+            let currentEnd = WidgetStore.customEndMinutes(contextKey)
+            let minEnd = min(currentStart + 30, 1410)
+            let newEnd = min(max(currentEnd + deltaMinutes, minEnd), 1410)
             d.set(newEnd, forKey: WidgetStore.customEndKey(contextKey))
         }
         d.synchronize()

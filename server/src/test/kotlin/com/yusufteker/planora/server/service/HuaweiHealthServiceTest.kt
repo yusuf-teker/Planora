@@ -277,4 +277,179 @@ class HuaweiHealthServiceTest {
         assertEquals(34.5, second.muscleMassKg)
         assertNotNull(second.date)
     }
+
+    @Test
+    fun `mapHuaweiActivityType maps elliptical, strength, free training and integer IDs accurately`() {
+        assertEquals("ELLIPTICAL", HuaweiHealthService.mapHuaweiActivityType(17, null))
+        assertEquals("ELLIPTICAL", HuaweiHealthService.mapHuaweiActivityType(null, "Eliptik Bisiklet"))
+        assertEquals("ELLIPTICAL", HuaweiHealthService.mapHuaweiActivityType(null, "Cross Trainer"))
+
+        assertEquals("STRENGTH", HuaweiHealthService.mapHuaweiActivityType(78, null))
+        assertEquals("STRENGTH", HuaweiHealthService.mapHuaweiActivityType(91, ""))
+        assertEquals("STRENGTH", HuaweiHealthService.mapHuaweiActivityType(92, "   "))
+        assertEquals("STRENGTH", HuaweiHealthService.mapHuaweiActivityType(null, "Ağırlık Antrenmanı"))
+        assertEquals("STRENGTH", HuaweiHealthService.mapHuaweiActivityType(null, "Agirlik"))
+        assertEquals("STRENGTH", HuaweiHealthService.mapHuaweiActivityType(null, "Free Training"))
+
+        assertEquals("SWIMMING", HuaweiHealthService.mapHuaweiActivityType(82, null))
+        assertEquals("RUNNING", HuaweiHealthService.mapHuaweiActivityType(56, null))
+        assertEquals("WALKING", HuaweiHealthService.mapHuaweiActivityType(90, null))
+    }
+
+    @Test
+    fun `parseActivityRecordsJson uses activeTime, details fallback, and sanitizes numeric or generic titles`() {
+        val jsonPayload = """
+            {
+              "activityRecord": [
+                {
+                  "id": "act_elliptical_1",
+                  "name": "17",
+                  "activityType": 17,
+                  "startTime": 1763877600000,
+                  "endTime": 1763880300000,
+                  "activeTime": 1800000,
+                  "details": [
+                    {
+                      "dataTypeName": "com.huawei.continuous.calories.burnt",
+                      "samplePoints": [
+                        { "value": [{ "fieldName": "calories", "floatValue": 140.0 }] },
+                        { "value": [{ "fieldName": "calories", "floatValue": 155.5 }] }
+                      ]
+                    },
+                    {
+                      "dataTypeName": "com.huawei.instantaneous.heart_rate",
+                      "samplePoints": [
+                        { "value": [{ "fieldName": "bpm", "integerValue": 134 }] },
+                        { "value": [{ "fieldName": "bpm", "integerValue": 146 }] }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "act_strength_1",
+                  "name": "Workout",
+                  "desc": "Exercise",
+                  "activityType": 78,
+                  "startTime": 1763885000000,
+                  "endTime": 1763887700000
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val workouts = HuaweiHealthService.parseActivityRecordsJson(jsonPayload, istanbulZone)
+        assertEquals(2, workouts.size)
+
+        val elliptical = workouts[0]
+        assertEquals("ELLIPTICAL", elliptical.category)
+        assertEquals(30, elliptical.durationMinutes) // From activeTime = 1,800,000 ms
+        assertEquals(296, elliptical.caloriesBurned)
+        assertEquals(140, elliptical.avgHeartRateBpm)
+        assertNull(elliptical.customTitle) // Numeric-only "17" sanitized out
+
+        val strength = workouts[1]
+        assertEquals("STRENGTH", strength.category)
+        assertEquals(45, strength.durationMinutes)
+        assertNull(strength.customTitle) // Generic "Workout" / "Exercise" sanitized out
+    }
+
+    @Test
+    fun `mergeAndDeduplicateActivityRecords merges manual sourceType 2 without duplicating overlapping records`() {
+        val ts = 1_763_877_600_000L
+        val primary = listOf(
+            HuaweiDeviceWorkoutDto(
+                externalId = "act_ellip_1",
+                date = "2026-11-23",
+                category = "ELLIPTICAL",
+                durationMinutes = 35,
+                caloriesBurned = 310,
+                startTimeMillis = ts,
+                endTimeMillis = ts + 2_100_000L
+            )
+        )
+        val manual = listOf(
+            // Duplicate by externalId
+            primary.first().copy(caloriesBurned = 300),
+            // Duplicate by same window & category with different id
+            primary.first().copy(externalId = "act_ellip_dup"),
+            // Distinct manual strength training record
+            HuaweiDeviceWorkoutDto(
+                externalId = "act_strength_manual",
+                date = "2026-11-23",
+                category = "STRENGTH",
+                durationMinutes = 50,
+                caloriesBurned = 380,
+                startTimeMillis = ts + 3_600_000L,
+                endTimeMillis = ts + 6_600_000L
+            )
+        )
+
+        val merged = HuaweiHealthService.mergeAndDeduplicateActivityRecords(primary, manual)
+        assertEquals(2, merged.size)
+        assertEquals("act_ellip_1", merged[0].externalId)
+        assertEquals(310, merged[0].caloriesBurned)
+        assertEquals("act_strength_manual", merged[1].externalId)
+        assertEquals("STRENGTH", merged[1].category)
+    }
+
+    @Test
+    fun `buildActivityFragmentPolymerizeRequestJson and parseActivityFragmentPolymerizeJson parse elliptical and strength fragments`() {
+        val startMs = 1_763_877_600_000L
+        val endMs = startMs + 86_400_000L
+        val reqJson = HuaweiHealthService.buildActivityFragmentPolymerizeRequestJson(startMs, endMs)
+        assertTrue(reqJson.contains("groupByActivityFragment"))
+        assertTrue(reqJson.contains("minDuration"))
+        assertTrue(reqJson.contains("polymerizeWith"))
+
+        val responseJson = """
+            {
+              "group": [
+                {
+                  "startTime": $startMs,
+                  "endTime": ${startMs + 30 * 60_000L},
+                  "activityType": 17,
+                  "sampleSet": [
+                    {
+                      "dataTypeName": "com.huawei.continuous.calories.burnt",
+                      "samplePoints": [
+                        { "value": [{ "fieldName": "calories", "floatValue": 280.0 }] }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "startTime": ${startMs + 7_200_000L},
+                  "endTime": ${startMs + 7_200_000L + 45 * 60_000L},
+                  "activityType": 78,
+                  "sampleSet": [
+                    {
+                      "dataTypeName": "com.huawei.continuous.calories.burnt",
+                      "samplePoints": [
+                        { "value": [{ "fieldName": "calories", "floatValue": 350.0 }] }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "startTime": ${startMs + 14_400_000L},
+                  "endTime": ${startMs + 14_400_000L + 20 * 60_000L},
+                  "activityType": 3
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val workouts = HuaweiHealthService.parseActivityFragmentPolymerizeJson(responseJson, istanbulZone)
+        assertEquals(2, workouts.size)
+
+        assertEquals("hw_frag_$startMs", workouts[0].externalId)
+        assertEquals("ELLIPTICAL", workouts[0].category)
+        assertEquals(30, workouts[0].durationMinutes)
+        assertEquals(280, workouts[0].caloriesBurned)
+
+        assertEquals("hw_frag_${startMs + 7_200_000L}", workouts[1].externalId)
+        assertEquals("STRENGTH", workouts[1].category)
+        assertEquals(45, workouts[1].durationMinutes)
+        assertEquals(350, workouts[1].caloriesBurned)
+    }
 }

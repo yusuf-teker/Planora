@@ -156,13 +156,20 @@ class PlanoraTodayWidgetProvider : AppWidgetProvider(), KoinComponent {
 
             PlanoraWidgetUpdater.ACTION_REFRESH_WIDGETS -> {
                 if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                    val pendingResult = goAsync()
-                    CoroutineScope(Dispatchers.IO).launch {
-                        try {
-                            updateQuickAddWidget(context, appWidgetManager, appWidgetId)
-                        } finally {
-                            pendingResult.finish()
+                    val currentMode = prefs.getString(KEY_VIEW_MODE + appWidgetId, null)
+                        ?: prefs.getString(KEY_GLOBAL_VIEW_MODE, MODE_TODAY)
+                        ?: MODE_TODAY
+                    if (currentMode == MODE_QUICK_ADD) {
+                        val pendingResult = goAsync()
+                        CoroutineScope(Dispatchers.IO).launch {
+                            try {
+                                updateQuickAddWidget(context, appWidgetManager, appWidgetId)
+                            } finally {
+                                pendingResult.finish()
+                            }
                         }
+                    } else {
+                        updateTasksAppWidget(context, appWidgetManager, appWidgetId, currentMode)
                     }
                 }
             }
@@ -205,7 +212,7 @@ class PlanoraTodayWidgetProvider : AppWidgetProvider(), KoinComponent {
                     putInt(KEY_QUICK_DAY_OFFSET + appWidgetId, 0)
                     val defaultStart = defaultCustomStartMinutes()
                     putInt(KEY_QUICK_CUSTOM_START + appWidgetId, defaultStart)
-                    putInt(KEY_QUICK_CUSTOM_END + appWidgetId, (defaultStart + 60) % 1440)
+                    putInt(KEY_QUICK_CUSTOM_END + appWidgetId, (defaultStart + 60).coerceAtMost(1410))
                     if (defaultRoom != null) putString(KEY_QUICK_ROOM_ID + appWidgetId, defaultRoom) else remove(KEY_QUICK_ROOM_ID + appWidgetId)
                     commit()
                 }
@@ -262,14 +269,17 @@ class PlanoraTodayWidgetProvider : AppWidgetProvider(), KoinComponent {
                 prefs.edit().apply {
                     if (isStart) {
                         val currentStart = getCustomStartMinutes(prefs, appWidgetId)
-                        val newStart = ((currentStart + deltaMinutes) % 1440 + 1440) % 1440
-                        putInt(KEY_QUICK_CUSTOM_START + appWidgetId, newStart)
-                        if (!prefs.contains(KEY_QUICK_CUSTOM_END + appWidgetId)) {
-                            putInt(KEY_QUICK_CUSTOM_END + appWidgetId, (newStart + 60) % 1440)
-                        }
-                    } else {
                         val currentEnd = getCustomEndMinutes(prefs, appWidgetId)
-                        val newEnd = ((currentEnd + deltaMinutes) % 1440 + 1440) % 1440
+                        val newStart = (currentStart + deltaMinutes).coerceIn(0, 1380)
+                        val minEnd = (newStart + 30).coerceAtMost(1410)
+                        val newEnd = if (currentEnd < minEnd) minEnd else currentEnd
+                        putInt(KEY_QUICK_CUSTOM_START + appWidgetId, newStart)
+                        putInt(KEY_QUICK_CUSTOM_END + appWidgetId, newEnd)
+                    } else {
+                        val currentStart = getCustomStartMinutes(prefs, appWidgetId)
+                        val currentEnd = getCustomEndMinutes(prefs, appWidgetId)
+                        val minEnd = (currentStart + 30).coerceAtMost(1410)
+                        val newEnd = (currentEnd + deltaMinutes).coerceIn(minEnd, 1410)
                         putInt(KEY_QUICK_CUSTOM_END + appWidgetId, newEnd)
                     }
                     commit()
@@ -356,8 +366,6 @@ class PlanoraTodayWidgetProvider : AppWidgetProvider(), KoinComponent {
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
-                        val koin = GlobalContext.getOrNull()
-                        val createUseCase = runCatching { koin?.get<CreateEventFromPresetUseCase>() }.getOrNull()
                         val presetId = prefs.getString(KEY_QUICK_PRESET_ID + appWidgetId, null)
                         val title = prefs.getString(KEY_QUICK_PRESET_TITLE + appWidgetId, null)
                         val color = prefs.getString(KEY_QUICK_PRESET_COLOR + appWidgetId, null)
@@ -366,6 +374,26 @@ class PlanoraTodayWidgetProvider : AppWidgetProvider(), KoinComponent {
                         val slotRaw = prefs.getString(KEY_QUICK_SLOT + appWidgetId, null)
                         val roomId = prefs.getString(KEY_QUICK_ROOM_ID + appWidgetId, null)
 
+                        if (!canUseQuickAddSafe()) {
+                            prefs.edit().apply {
+                                putString(KEY_VIEW_MODE + appWidgetId, MODE_QUICK_ADD)
+                                putInt(KEY_QUICK_STEP + appWidgetId, STEP_PREMIUM)
+                                commit()
+                            }
+                            updateQuickAddWidget(context, appWidgetManager, appWidgetId)
+                            return@launch
+                        }
+
+                        // Switch mode to TODAY before createUseCase runs so any triggered widget refresh keeps TODAY visible
+                        prefs.edit().apply {
+                            clearWizardState(this, appWidgetId)
+                            putString(KEY_VIEW_MODE + appWidgetId, MODE_TODAY)
+                            putString(KEY_GLOBAL_VIEW_MODE, MODE_TODAY)
+                            commit()
+                        }
+
+                        val koin = GlobalContext.getOrNull()
+                        val createUseCase = runCatching { koin?.get<CreateEventFromPresetUseCase>() }.getOrNull()
                         val slot = slotRaw?.let { TimeSlotRange.parse(it) }
                         if (createUseCase != null && presetId != null && title != null && slot != null) {
                             val tz = TimeZone.currentSystemDefault()
@@ -386,17 +414,16 @@ class PlanoraTodayWidgetProvider : AppWidgetProvider(), KoinComponent {
                                 roomId = roomId
                             )
                             if (result is QuickAddResult.QuotaExceeded) {
-                                prefs.edit().putInt(KEY_QUICK_STEP + appWidgetId, STEP_PREMIUM).commit()
+                                prefs.edit().apply {
+                                    putString(KEY_VIEW_MODE + appWidgetId, MODE_QUICK_ADD)
+                                    putInt(KEY_QUICK_STEP + appWidgetId, STEP_PREMIUM)
+                                    commit()
+                                }
                                 updateQuickAddWidget(context, appWidgetManager, appWidgetId)
                                 return@launch
                             }
                         }
 
-                        val editor = prefs.edit()
-                        clearWizardState(editor, appWidgetId)
-                        editor.putString(KEY_VIEW_MODE + appWidgetId, MODE_TODAY)
-                        editor.putString(KEY_GLOBAL_VIEW_MODE, MODE_TODAY)
-                        editor.commit()
                         updateTasksAppWidget(context, appWidgetManager, appWidgetId, MODE_TODAY)
                     } finally {
                         pendingResult.finish()
@@ -584,23 +611,27 @@ class PlanoraTodayWidgetProvider : AppWidgetProvider(), KoinComponent {
     private fun defaultCustomStartMinutes(): Int {
         val cal = Calendar.getInstance()
         val total = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        return (((total + 15) / 30) * 30) % 1440
+        return (((total + 15) / 30) * 30).coerceIn(0, 1380)
     }
 
     private fun getCustomStartMinutes(prefs: SharedPreferences, appWidgetId: Int): Int {
-        return if (prefs.contains(KEY_QUICK_CUSTOM_START + appWidgetId)) {
+        val raw = if (prefs.contains(KEY_QUICK_CUSTOM_START + appWidgetId)) {
             prefs.getInt(KEY_QUICK_CUSTOM_START + appWidgetId, 12 * 60)
         } else {
             defaultCustomStartMinutes()
         }
+        return raw.coerceIn(0, 1380)
     }
 
     private fun getCustomEndMinutes(prefs: SharedPreferences, appWidgetId: Int): Int {
-        return if (prefs.contains(KEY_QUICK_CUSTOM_END + appWidgetId)) {
-            prefs.getInt(KEY_QUICK_CUSTOM_END + appWidgetId, 13 * 60)
+        val start = getCustomStartMinutes(prefs, appWidgetId)
+        val minEnd = (start + 30).coerceAtMost(1410)
+        val rawEnd = if (prefs.contains(KEY_QUICK_CUSTOM_END + appWidgetId)) {
+            prefs.getInt(KEY_QUICK_CUSTOM_END + appWidgetId, (start + 60).coerceAtMost(1410))
         } else {
-            (getCustomStartMinutes(prefs, appWidgetId) + 60) % 1440
+            (start + 60).coerceAtMost(1410)
         }
+        return rawEnd.coerceIn(minEnd, 1410)
     }
 
     private fun formatMinutes(totalMinutes: Int): String {
