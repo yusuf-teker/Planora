@@ -140,12 +140,7 @@ object HuaweiHealthService {
         "https://www.huawei.com/healthkit/step.read",
         "https://www.huawei.com/healthkit/distance.read",
         "https://www.huawei.com/healthkit/calories.read",
-        "https://www.huawei.com/healthkit/activity.read",
         "https://www.huawei.com/healthkit/activityrecord.read",
-        "https://www.huawei.com/healthkit/bodyfat.read",
-        "https://www.huawei.com/healthkit/heartrate.read",
-        "https://www.huawei.com/healthkit/stress.read",
-        "https://www.huawei.com/healthkit/sleep.read",
         "https://www.huawei.com/healthkit/historydata.open.week"
     )
 
@@ -654,30 +649,38 @@ object HuaweiHealthService {
             nowMs = nowMs
         )
 
-        // 3. Fetch Body Weight & Body Composition (wrapped independently so partial scope grants still sync workouts)
-        val weights = runCatching {
-            val weightBody = buildPolymerizeRequestJson(
-                dataTypeNames = listOf("com.huawei.instantaneous.body_weight"),
-                startMs = startMs,
-                endMs = endMs,
-                timeZoneOffset = null
-            )
-            when (val weightRes = executeHuaweiRequest(userId, "POST", "/healthkit/v2/sampleSet:polymerize", weightBody)) {
-                is HuaweiApiCallResult.Success -> parseBodyWeightsPolymerizeJson(weightRes.body, zone)
-                is HuaweiApiCallResult.HttpError -> {
-                    if (weightRes.statusCode != 404) {
-                        warnings.add("bodyWeight (${weightRes.statusCode}): ${extractHuaweiErrorSummary(weightRes.body)}")
-                    }
-                    emptyList()
-                }
-                is HuaweiApiCallResult.NeedsReauth -> {
-                    needsReauth = true
-                    emptyList()
-                }
-            }
-        }.getOrElse { err ->
-            warnings.add("bodyWeight parse error: ${err.message}")
+        // 3. Fetch Body Weight & Body Composition (only if a weight/bodyfat scope was granted)
+        val hasWeightScope = tokenRow.scope?.let {
+            it.contains("bodyfat.read", ignoreCase = true) ||
+                it.contains("heightweight.read", ignoreCase = true)
+        } == true
+        val weights = if (!hasWeightScope) {
             emptyList()
+        } else {
+            runCatching {
+                val weightBody = buildPolymerizeRequestJson(
+                    dataTypeNames = listOf("com.huawei.instantaneous.body_weight"),
+                    startMs = startMs,
+                    endMs = endMs,
+                    timeZoneOffset = null
+                )
+                when (val weightRes = executeHuaweiRequest(userId, "POST", "/healthkit/v2/sampleSet:polymerize", weightBody)) {
+                    is HuaweiApiCallResult.Success -> parseBodyWeightsPolymerizeJson(weightRes.body, zone)
+                    is HuaweiApiCallResult.HttpError -> {
+                        if (weightRes.statusCode != 404) {
+                            warnings.add("bodyWeight (${weightRes.statusCode}): ${extractHuaweiErrorSummary(weightRes.body)}")
+                        }
+                        emptyList()
+                    }
+                    is HuaweiApiCallResult.NeedsReauth -> {
+                        needsReauth = true
+                        emptyList()
+                    }
+                }
+            }.getOrElse { err ->
+                warnings.add("bodyWeight parse error: ${err.message}")
+                emptyList()
+            }
         }
 
         updateLastSyncedAt(userId, nowMs)
