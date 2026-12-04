@@ -171,6 +171,15 @@ object HealthChallengesTable : IdTable<String>("health_challenges") {
     val note = varchar("note", 250).nullable()
     val winnerUserId = optReference("winner_user_id", UsersTable)
     val isTie = bool("is_tie").default(false)
+    val mode = varchar("mode", 20).default("COMPETITIVE")
+    val coopGoalType = varchar("coop_goal_type", 30).nullable()
+    val coopTargetValue = integer("coop_target_value").default(0)
+    val rewardTitle = varchar("reward_title", 160).nullable()
+    val rewardEmoji = varchar("reward_emoji", 16).nullable()
+    val penaltyTitle = varchar("penalty_title", 160).nullable()
+    val rewardClaimedAt = long("reward_claimed_at").nullable()
+    val lastMilestonePct = integer("last_milestone_pct").default(0)
+    val lastKeepGoingPushAt = long("last_keep_going_push_at").nullable()
     val createdAt = long("created_at")
     val updatedAt = long("updated_at")
 
@@ -214,4 +223,16 @@ object HealthChallengeRoundsTable : org.jetbrains.exposed.dao.id.IntIdTable("hea
     init {
         uniqueIndex(challengeId, roundNumber)
     }
+}
+
+/**
+ * Deduplication & anti-spam audit log for Challenge Smart Push Notifications
+ */
+object HealthChallengePushLogsTable : org.jetbrains.exposed.dao.id.IntIdTable("health_challenge_push_logs") {
+    val challengeId = reference("challenge_id", HealthChallengesTable).index()
+    val recipientUserId = reference("recipient_user_id", UsersTable).index()
+    val actorUserId = optReference("actor_user_id", UsersTable)
+    val eventType = varchar("event_type", 40)
+    val dedupKey = varchar("dedup_key", 160).uniqueIndex()
+    val sentAt = long("sent_at")
 }

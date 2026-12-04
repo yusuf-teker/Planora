@@ -205,7 +205,7 @@ object FcmService {
             else -> allTokens.filter { (_, platform) ->
                 !platform.startsWith("HEALTHTRACK", ignoreCase = true)
             }
-        }
+        }.distinctBy { it.first }
 
         if (filteredTokens.isEmpty()) {
             logger.warn("No $targetApp FCM token registered for user $userId. Push notification '$title' skipped.")
@@ -336,10 +336,16 @@ object FcmService {
                 )
                 .build()
 
+            val collapseTag = data["notificationId"]?.trim()?.takeIf { it.isNotBlank() }
             val androidNotificationBuilder = com.google.firebase.messaging.AndroidNotification.builder()
                 .setTitle(title)
                 .setBody(body)
                 .setIcon("ic_notification")
+                .apply {
+                    if (collapseTag != null) {
+                        setTag(collapseTag)
+                    }
+                }
             if (isHealthTrackToken) {
                 androidNotificationBuilder
                     .setChannelId("ht_friend_activity_push")

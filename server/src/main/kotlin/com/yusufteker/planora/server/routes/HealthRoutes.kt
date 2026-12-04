@@ -39,7 +39,13 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.round
+
+private val recentlyPushedWorkoutIds = ConcurrentHashMap<String, Long>()
+private val lastWorkoutPushByActorMs = ConcurrentHashMap<Int, Long>()
+private const val WORKOUT_PUSH_DEDUP_TTL_MS = 24L * 60L * 60L * 1000L
+private const val WORKOUT_PUSH_ACTOR_COALESCE_MS = 90_000L
 
 @Serializable
 data class HealthCheckResponse(
@@ -54,7 +60,8 @@ data class FoodAiRequest(
     val date: String,
     val imageBase64: String? = null,
     val imageMimeType: String? = "image/jpeg",
-    val language: String? = null
+    val language: String? = null,
+    val mode: String? = null
 )
 
 @Serializable
@@ -304,7 +311,8 @@ fun Route.healthRoutes() {
                             imageBase64 = req.imageBase64,
                             imageMimeType = req.imageMimeType,
                             customApiKey = customApiKey,
-                            language = resolvedLanguage
+                            language = resolvedLanguage,
+                            mode = req.mode
                         )
                         call.respond(HttpStatusCode.OK, result)
                     } catch (e: HealthAiQuotaExceededException) {
@@ -408,6 +416,7 @@ fun Route.healthRoutes() {
 
                 val recentPushCutoffMs = System.currentTimeMillis() - 60 * 60 * 1000L
                 val newWorkoutsForPush = mutableListOf<WorkoutSyncDto>()
+                val syncedFoodsForChallenge = mutableListOf<FoodLogSyncDto>()
                 var actorName = ""
                 var actorUsername = ""
                 var followerIds = emptyList<Int>()
@@ -433,6 +442,9 @@ fun Route.healthRoutes() {
                                 it[isDeleted] = food.isDeleted
                             }
                             syncedFoodIds.add(food.id)
+                            if (!food.isDeleted && food.totalCalories > 0 && food.updatedAt >= recentPushCutoffMs) {
+                                syncedFoodsForChallenge.add(food)
+                            }
                         } else if (existing[HealthFoodLogsTable.userId].value != userId) {
                             // Ownership guard: do not overwrite or crash on another user's record
                         } else if (food.updatedAt > existing[HealthFoodLogsTable.updatedAt]) {
@@ -446,6 +458,9 @@ fun Route.healthRoutes() {
                                 it[isDeleted] = food.isDeleted
                             }
                             syncedFoodIds.add(food.id)
+                            if (!food.isDeleted && food.totalCalories > 0 && food.updatedAt >= recentPushCutoffMs) {
+                                syncedFoodsForChallenge.add(food)
+                            }
                         } else {
                             syncedFoodIds.add(food.id) // Already up-to-date on server
                         }
@@ -722,43 +737,72 @@ fun Route.healthRoutes() {
                     }
                 }
 
-                if (followerIds.isNotEmpty() && actorName.isNotBlank()) {
+                if (newWorkoutsForPush.isNotEmpty() || syncedFoodsForChallenge.isNotEmpty()) {
                     val app = call.application
-                    val latestWorkout = newWorkoutsForPush.maxByOrNull { it.updatedAt }
+                    val pushNowMs = System.currentTimeMillis()
+                    recentlyPushedWorkoutIds.entries.removeIf { pushNowMs - it.value > WORKOUT_PUSH_DEDUP_TTL_MS }
+                    val latestWorkout = newWorkoutsForPush
+                        .filter { !recentlyPushedWorkoutIds.containsKey(it.id) }
+                        .maxByOrNull { it.updatedAt }
+                    val lastActorPush = lastWorkoutPushByActorMs[userId] ?: 0L
+                    val canSendActorPush = followerIds.isNotEmpty() &&
+                        actorName.isNotBlank() &&
+                        latestWorkout != null &&
+                        (pushNowMs - lastActorPush >= WORKOUT_PUSH_ACTOR_COALESCE_MS) &&
+                        recentlyPushedWorkoutIds.putIfAbsent(latestWorkout.id, pushNowMs) == null
+                    if (canSendActorPush) {
+                        lastWorkoutPushByActorMs[userId] = pushNowMs
+                    }
+
                     app.launch {
-                        if (latestWorkout != null) {
-                            runCatching {
-                                val nickname = actorName.trim()
-                                    .substringBefore(" ")
-                                    .ifBlank { actorUsername.ifBlank { "Arkadaşın" } }
-                                val sport = detectWorkoutSportDisplay(latestWorkout.rawText)
-                                val title = if (latestWorkout.durationMinutes > 0) {
-                                    "${sport.emoji} $nickname ${latestWorkout.durationMinutes} dk ${sport.phraseTr}"
-                                } else {
-                                    "${sport.emoji} $nickname ${sport.phraseTr}"
+                        val challengeNotifiedUsers = runCatching {
+                            HealthChallengeService.notifyOnActivitySynced(
+                                actorUserId = userId,
+                                syncedWorkouts = newWorkoutsForPush,
+                                syncedFoods = syncedFoodsForChallenge
+                            )
+                        }.getOrDefault(emptySet())
+
+                        runCatching {
+                            HealthChallengeService.maybeSendKeepGoingReminders(userId)
+                        }
+
+                        if (canSendActorPush && latestWorkout != null) {
+                            val remainingFollowers = followerIds.filter { it !in challengeNotifiedUsers }
+                            if (remainingFollowers.isNotEmpty()) {
+                                runCatching {
+                                    val nickname = actorName.trim()
+                                        .substringBefore(" ")
+                                        .ifBlank { actorUsername.ifBlank { "Arkadaşın" } }
+                                    val sport = detectWorkoutSportDisplay(latestWorkout.rawText)
+                                    val title = if (latestWorkout.durationMinutes > 0) {
+                                        "${sport.emoji} $nickname ${latestWorkout.durationMinutes} dk ${sport.phraseTr}"
+                                    } else {
+                                        "${sport.emoji} $nickname ${sport.phraseTr}"
+                                    }
+                                    val body = if (latestWorkout.caloriesBurned > 0) {
+                                        "🔥 ${latestWorkout.caloriesBurned} kcal yaktı • Sen de serini koru!"
+                                    } else {
+                                        "HealthTrack'te yeni antrenman kaydı!"
+                                    }
+                                    FcmService.sendPushToUsers(
+                                        userIds = remainingFollowers,
+                                        title = title,
+                                        body = body,
+                                        data = mapOf(
+                                            "title" to title,
+                                            "body" to body,
+                                            "activityType" to "WORKOUT",
+                                            "sportType" to sport.sportKey,
+                                            "actorUserId" to userId.toString(),
+                                            "actorName" to nickname,
+                                            "actorUsername" to actorUsername,
+                                            "targetApp" to "HEALTHTRACK",
+                                            "notificationId" to "push_workout_${userId}_${latestWorkout.id}"
+                                        ),
+                                        targetApp = "HEALTHTRACK"
+                                    )
                                 }
-                                val body = if (latestWorkout.caloriesBurned > 0) {
-                                    "🔥 ${latestWorkout.caloriesBurned} kcal yaktı • Sen de serini koru!"
-                                } else {
-                                    "HealthTrack'te yeni antrenman kaydı!"
-                                }
-                                FcmService.sendPushToUsers(
-                                    userIds = followerIds,
-                                    title = title,
-                                    body = body,
-                                    data = mapOf(
-                                        "title" to title,
-                                        "body" to body,
-                                        "activityType" to "WORKOUT",
-                                        "sportType" to sport.sportKey,
-                                        "actorUserId" to userId.toString(),
-                                        "actorName" to nickname,
-                                        "actorUsername" to actorUsername,
-                                        "targetApp" to "HEALTHTRACK",
-                                        "notificationId" to "push_workout_${userId}_${latestWorkout.id}"
-                                    ),
-                                    targetApp = "HEALTHTRACK"
-                                )
                             }
                         }
                     }
@@ -1160,11 +1204,14 @@ fun Route.healthRoutes() {
                 call.respond(HttpStatusCode.OK, mapOf("disconnected" to true))
             }
 
-            // --- Social Challenges (1v1 Duels & 2+ Group Challenges) ---
+            // --- Social Challenges (1v1 Duels, Group & Co-op Challenges) ---
             get("/challenges") {
                 val userId = call.principal<JWTPrincipal>()?.payload?.getClaim("userId")?.asInt()
                     ?: return@get call.respond(HttpStatusCode.Unauthorized)
                 val overview = HealthChallengeService.getOverview(userId)
+                call.application.launch {
+                    runCatching { HealthChallengeService.maybeSendKeepGoingReminders(userId) }
+                }
                 call.respond(HttpStatusCode.OK, overview)
             }
 
@@ -1240,6 +1287,23 @@ fun Route.healthRoutes() {
                 try {
                     val res = HealthChallengeService.nudgeParticipants(userId, challengeId)
                     call.respond(HttpStatusCode.OK, res)
+                } catch (e: NoSuchElementException) {
+                    call.respond(HttpStatusCode.NotFound, mapOf("error" to (e.message ?: "Challenge bulunamadı")))
+                } catch (e: IllegalStateException) {
+                    call.respond(HttpStatusCode.Conflict, mapOf("error" to (e.message ?: "Durum hatası")))
+                } catch (e: IllegalArgumentException) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to (e.message ?: "Geçersiz işlem")))
+                }
+            }
+
+            post("/challenges/{id}/claim-reward") {
+                val userId = call.principal<JWTPrincipal>()?.payload?.getClaim("userId")?.asInt()
+                    ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                val challengeId = call.parameters["id"]
+                    ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Challenge ID eksik"))
+                try {
+                    val updated = HealthChallengeService.claimReward(userId, challengeId)
+                    call.respond(HttpStatusCode.OK, updated)
                 } catch (e: NoSuchElementException) {
                     call.respond(HttpStatusCode.NotFound, mapOf("error" to (e.message ?: "Challenge bulunamadı")))
                 } catch (e: IllegalStateException) {

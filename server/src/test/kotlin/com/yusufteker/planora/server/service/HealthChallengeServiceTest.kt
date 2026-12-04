@@ -145,4 +145,32 @@ class HealthChallengeServiceTest {
         assertNull(expiredUnlock)
         assertEquals(0L, expiredSec)
     }
+
+    @Test
+    fun `detectCrossedMilestone returns highest crossed milestone and respects lastMilestonePct`() {
+        assertNull(HealthChallengeService.detectCrossedMilestone(currentPct = 20, lastMilestonePct = 0))
+        assertEquals(25, HealthChallengeService.detectCrossedMilestone(currentPct = 30, lastMilestonePct = 0))
+        assertEquals(50, HealthChallengeService.detectCrossedMilestone(currentPct = 68, lastMilestonePct = 25))
+        assertNull(HealthChallengeService.detectCrossedMilestone(currentPct = 68, lastMilestonePct = 50))
+        assertEquals(100, HealthChallengeService.detectCrossedMilestone(currentPct = 100, lastMilestonePct = 90))
+    }
+
+    @Test
+    fun `formatMetricNumber and coopUnitLabel format Co-op metrics cleanly`() {
+        assertEquals("850", HealthChallengeService.formatMetricNumber(850))
+        assertEquals("10.000", HealthChallengeService.formatMetricNumber(10_000))
+        assertEquals("100.000", HealthChallengeService.formatMetricNumber(100_000))
+        assertEquals("kcal", HealthChallengeService.coopUnitLabel("CALORIES_BURNED"))
+        assertEquals("dk", HealthChallengeService.coopUnitLabel("WORKOUT_MINUTES"))
+        assertEquals("gün", HealthChallengeService.coopUnitLabel("WORKOUT_DAYS"))
+    }
+
+    @Test
+    fun `isChallengePushQuietHours blocks late night and early morning`() {
+        assertTrue(HealthChallengeService.isChallengePushQuietHours(java.time.LocalTime.of(22, 30)))
+        assertTrue(HealthChallengeService.isChallengePushQuietHours(java.time.LocalTime.of(3, 15)))
+        assertTrue(HealthChallengeService.isChallengePushQuietHours(java.time.LocalTime.of(7, 59)))
+        assertFalse(HealthChallengeService.isChallengePushQuietHours(java.time.LocalTime.of(8, 0)))
+        assertFalse(HealthChallengeService.isChallengePushQuietHours(java.time.LocalTime.of(19, 45)))
+    }
 }

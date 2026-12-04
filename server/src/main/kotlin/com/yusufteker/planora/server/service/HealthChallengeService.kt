@@ -2,28 +2,38 @@ package com.yusufteker.planora.server.service
 
 import com.yusufteker.planora.server.database.DatabaseFactory.dbQuery
 import com.yusufteker.planora.server.database.tables.*
+import com.yusufteker.planora.server.routes.FoodLogSyncDto
+import com.yusufteker.planora.server.routes.WorkoutSyncDto
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.sql.*
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 @Serializable
 data class CreateChallengeRequestDto(
     val title: String = "",
     val type: String, // WORKOUT_DAYS | CALORIE_LIMIT
-    val targetDaysPerWeek: Int,
+    val targetDaysPerWeek: Int = 3,
     val minWorkoutMinutes: Int = 20,
     val calorieTolerancePercent: Int = 5,
     val durationWeeks: Int = 1,
     val inviteeUserIds: List<Int>,
-    val note: String? = null
+    val note: String? = null,
+    val mode: String = "COMPETITIVE", // COOP | COMPETITIVE
+    val coopGoalType: String? = null, // CALORIES_BURNED | WORKOUT_MINUTES | WORKOUT_DAYS
+    val coopTargetValue: Int = 0,
+    val rewardTitle: String? = null,
+    val rewardEmoji: String? = null,
+    val penaltyTitle: String? = null
 )
 
 @Serializable
@@ -57,7 +67,9 @@ data class ChallengeParticipantDto(
     val currentRoundQualifiedDays: Int = 0,
     val hasMetCurrentRoundTarget: Boolean = false,
     val isCurrentUser: Boolean = false,
-    val currentRoundDays: List<ChallengeDayProgressDto> = emptyList()
+    val currentRoundDays: List<ChallengeDayProgressDto> = emptyList(),
+    val coopContributionValue: Int = 0,
+    val coopContributionPercent: Int = 0
 )
 
 @Serializable
@@ -87,7 +99,7 @@ data class ChallengeDto(
     val creatorId: Int,
     val title: String,
     val type: String,
-    val targetDaysPerWeek: Int,
+    val targetDaysPerWeek: Int = 3,
     val minWorkoutMinutes: Int = 20,
     val calorieTolerancePercent: Int = 5,
     val durationWeeks: Int = 1,
@@ -104,7 +116,18 @@ data class ChallengeDto(
     val participants: List<ChallengeParticipantDto> = emptyList(),
     val createdAt: Long = 0L,
     val nextNudgeAvailableAtMs: Long? = null,
-    val nudgeCooldownRemainingSeconds: Long = 0L
+    val nudgeCooldownRemainingSeconds: Long = 0L,
+    val mode: String = "COMPETITIVE",
+    val coopGoalType: String? = null,
+    val coopTargetValue: Int = 0,
+    val coopCurrentValue: Int = 0,
+    val coopProgressPercent: Int = 0,
+    val coopSucceeded: Boolean = false,
+    val daysRemainingTotal: Int = 0,
+    val rewardTitle: String? = null,
+    val rewardEmoji: String? = null,
+    val penaltyTitle: String? = null,
+    val rewardClaimedAt: Long? = null
 )
 
 @Serializable
@@ -449,10 +472,34 @@ object HealthChallengeService {
     }
 
     suspend fun createChallenge(creatorId: Int, request: CreateChallengeRequestDto): ChallengeDto {
-        val normalizedType = request.type.trim().uppercase()
+        val normalizedMode = request.mode.trim().uppercase().let {
+            if (it == "COOP") "COOP" else "COMPETITIVE"
+        }
+        val normalizedType = request.type.trim().uppercase().let {
+            if (normalizedMode == "COOP") "WORKOUT_DAYS" else it
+        }
         if (normalizedType != "WORKOUT_DAYS" && normalizedType != "CALORIE_LIMIT") {
             throw IllegalArgumentException("Geçersiz challenge türü.")
         }
+        val coopGoalType = if (normalizedMode == "COOP") {
+            val rawGoal = request.coopGoalType?.trim()?.uppercase() ?: "CALORIES_BURNED"
+            if (rawGoal !in setOf("CALORIES_BURNED", "WORKOUT_MINUTES", "WORKOUT_DAYS")) {
+                throw IllegalArgumentException("Geçersiz ortak hedef türü.")
+            }
+            rawGoal
+        } else null
+        val coopTargetValue = if (normalizedMode == "COOP") {
+            val minRequired = when (coopGoalType) {
+                "CALORIES_BURNED" -> 100
+                "WORKOUT_MINUTES" -> 30
+                else -> 3
+            }
+            if (request.coopTargetValue < minRequired) {
+                throw IllegalArgumentException("Ortak hedef değeri çok düşük (en az $minRequired).")
+            }
+            request.coopTargetValue.coerceAtMost(10_000_000)
+        } else 0
+
         val targetDays = request.targetDaysPerWeek.coerceIn(1, 7)
         val durationWeeks = request.durationWeeks.coerceIn(1, 52)
         val minWorkoutMinutes = request.minWorkoutMinutes.coerceIn(5, 300)
@@ -470,7 +517,18 @@ object HealthChallengeService {
         val nowMs = System.currentTimeMillis()
         val today = LocalDate.now(istanbulZone)
 
-        val defaultTitle = if (normalizedType == "WORKOUT_DAYS") {
+        val cleanRewardEmoji = request.rewardEmoji?.trim()?.takeIf { it.isNotBlank() }?.take(16)
+        val cleanRewardTitle = request.rewardTitle?.trim()?.takeIf { it.isNotBlank() }?.take(160)
+        val cleanPenaltyTitle = request.penaltyTitle?.trim()?.takeIf { it.isNotBlank() }?.take(160)
+
+        val defaultTitle = if (normalizedMode == "COOP") {
+            val formattedTarget = formatMetricNumber(coopTargetValue)
+            when (coopGoalType) {
+                "CALORIES_BURNED" -> "Birlikte $formattedTarget kcal Yakalım"
+                "WORKOUT_MINUTES" -> "Birlikte $formattedTarget dk Spor"
+                else -> "Birlikte $formattedTarget Gün Spor"
+            }
+        } else if (normalizedType == "WORKOUT_DAYS") {
             "Haftada $targetDays Gün Spor (${minWorkoutMinutes}dk)"
         } else {
             "Haftada $targetDays Gün Kalori (%$calorieTolerance)"
@@ -517,6 +575,12 @@ object HealthChallengeService {
                 it[note] = finalNote
                 it[winnerUserId] = null
                 it[isTie] = false
+                it[mode] = normalizedMode
+                it[HealthChallengesTable.coopGoalType] = coopGoalType
+                it[HealthChallengesTable.coopTargetValue] = coopTargetValue
+                it[rewardTitle] = cleanRewardTitle
+                it[rewardEmoji] = cleanRewardEmoji
+                it[penaltyTitle] = cleanPenaltyTitle
                 it[createdAt] = nowMs
                 it[updatedAt] = nowMs
             }
@@ -555,17 +619,36 @@ object HealthChallengeService {
             52 -> "1 yıllık"
             else -> "$durationWeeks haftalık"
         }
-        val pushBody = "$cleanCreatorName sana $durationLabel \"$finalTitle\" challenge daveti gönderdi!"
+        val pushTitle = if (normalizedMode == "COOP") {
+            "🤝 Yeni Ortak Hedef Daveti"
+        } else {
+            "⚔️ Yeni Challenge Daveti"
+        }
+        val stakeSnippet = buildString {
+            if (cleanRewardTitle != null) {
+                append(" 🏆 Ödül: ${cleanRewardEmoji.orEmpty()} $cleanRewardTitle".trim().let { " $it" })
+            }
+            if (cleanPenaltyTitle != null) {
+                append(" • 😈 Ceza: $cleanPenaltyTitle")
+            }
+        }
+        val pushBody = if (normalizedMode == "COOP") {
+            val targetLabel = cleanRewardTitle?.let { "\"$it\" ödülü için" } ?: "\"$finalTitle\" hedefi için"
+            "$cleanCreatorName seni $durationLabel $targetLabel birlikte başarmaya davet etti!$stakeSnippet"
+        } else {
+            "$cleanCreatorName sana $durationLabel \"$finalTitle\" challenge daveti gönderdi!$stakeSnippet"
+        }
         FcmService.sendPushToUsers(
             userIds = inviteeIds,
-            title = "⚔️ Yeni Challenge Daveti",
+            title = pushTitle,
             body = pushBody,
             data = mapOf(
                 "type" to "CHALLENGE_INVITE",
                 "targetTab" to "CHALLENGE",
                 "challengeId" to challengeId,
                 "actorName" to creatorName,
-                "actorUserId" to creatorId.toString()
+                "actorUserId" to creatorId.toString(),
+                "notificationId" to "ch_invite_${challengeId}"
             ),
             targetApp = "HEALTHTRACK"
         )
@@ -632,13 +715,15 @@ object HealthChallengeService {
                         it[HealthChallengesTable.endDate] = endDate
                         it[updatedAt] = nowMs
                     }
-                    // Create Round 1 record
-                    HealthChallengeRoundsTable.insert {
-                        it[HealthChallengeRoundsTable.challengeId] = challengeId
-                        it[roundNumber] = 1
-                        it[startDate] = todayIso
-                        it[HealthChallengeRoundsTable.endDate] = today.plusDays(6).toString()
-                        it[status] = "ACTIVE"
+                    if (ch.mode != "COOP") {
+                        // Create Round 1 record for competitive weekly rounds
+                        HealthChallengeRoundsTable.insert {
+                            it[HealthChallengeRoundsTable.challengeId] = challengeId
+                            it[roundNumber] = 1
+                            it[startDate] = todayIso
+                            it[HealthChallengeRoundsTable.endDate] = today.plusDays(6).toString()
+                            it[status] = "ACTIVE"
+                        }
                     }
                 } else {
                     HealthChallengesTable.update({ HealthChallengesTable.id eq challengeId }) {
@@ -802,7 +887,7 @@ object HealthChallengeService {
         }
 
         val today = LocalDate.now(istanbulZone)
-        val (targetUserIds, senderName, challengeTitle, dbLastNudgeAt) = dbQuery {
+        val (targetUserIds, senderName, chRecord, dbLastNudgeAt, coopRemainingLabel) = dbQuery {
             val chRow = HealthChallengesTable
                 .selectAll()
                 .where { HealthChallengesTable.id eq challengeId }
@@ -818,23 +903,30 @@ object HealthChallengeService {
 
             val (_, dbCooldownRemainingSec) = computeNudgeCooldown(me.lastNudgeAt, nowMs)
             if (dbCooldownRemainingSec > 0L) {
-                return@dbQuery NudgeLookupResult(emptyList(), "", ch.title, me.lastNudgeAt)
+                return@dbQuery NudgeLookupResult(emptyList(), "", ch, me.lastNudgeAt, null)
             }
 
-            val startLocal = ch.startDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: today
-            val roundNum = computeCurrentRoundNumber(ch, today)
-            val rStart = startLocal.plusDays((roundNum - 1) * 7L)
-            val rEnd = rStart.plusDays(6)
-
             val otherAccepted = pRows.filter { it.userId != currentUserId && it.inviteStatus == "ACCEPTED" }
-            val behindUsers = otherAccepted.filter { p ->
-                val qualified = countQualifiedDaysInRange(p.userId, ch, rStart, minOf(today, rEnd))
-                qualified < ch.targetDaysPerWeek
-            }.map { it.userId }
-
-            val finalTargets = if (behindUsers.isNotEmpty()) behindUsers else otherAccepted.map { it.userId }
+            var remainingStr: String? = null
+            val finalTargets = if (ch.mode == "COOP") {
+                val accepted = pRows.filter { it.inviteStatus == "ACCEPTED" }
+                val coop = computeCoopContributions(ch, accepted, today)
+                val rem = (ch.coopTargetValue - coop.totalValue).coerceAtLeast(0)
+                remainingStr = "${formatMetricNumber(rem)} ${coopUnitLabel(ch.coopGoalType)}"
+                otherAccepted.map { it.userId }
+            } else {
+                val startLocal = ch.startDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: today
+                val roundNum = computeCurrentRoundNumber(ch, today)
+                val rStart = startLocal.plusDays((roundNum - 1) * 7L)
+                val rEnd = rStart.plusDays(6)
+                val behindUsers = otherAccepted.filter { p ->
+                    val qualified = countQualifiedDaysInRange(p.userId, ch, rStart, minOf(today, rEnd))
+                    qualified < ch.targetDaysPerWeek
+                }.map { it.userId }
+                if (behindUsers.isNotEmpty()) behindUsers else otherAccepted.map { it.userId }
+            }
             val sender = UserEntity.findById(currentUserId)?.name ?: me.userId.toString()
-            NudgeLookupResult(finalTargets, sender, ch.title, me.lastNudgeAt)
+            NudgeLookupResult(finalTargets, sender, ch, me.lastNudgeAt, remainingStr)
         }
 
         val effectiveLastNudge = maxOf(cachedLastNudge ?: 0L, dbLastNudgeAt ?: 0L).takeIf { it > 0L }
@@ -870,16 +962,32 @@ object HealthChallengeService {
             }
         }
         val cleanName = senderName.substringBefore(" ").ifBlank { senderName }
+        val nudgeTitle = if (chRecord.mode == "COOP") {
+            "🚀 $cleanName: Keep Going!"
+        } else {
+            "⚡ $cleanName seni dürttü!"
+        }
+        val nudgeBody = if (chRecord.mode == "COOP") {
+            val rewardPart = chRecord.rewardTitle?.let { "${chRecord.rewardEmoji ?: "🏆"} \"$it\" ödülüne" }
+                ?: "\"${chRecord.title}\" hedefine"
+            "$rewardPart ${coopRemainingLabel.orEmpty()} kaldı — hadi birlikte tamamlayalım!"
+        } else {
+            val stakePart = chRecord.penaltyTitle?.let { "😈 \"$it\" cezasından kaçmak için " }
+                ?: chRecord.rewardTitle?.let { "🏆 \"$it\" için " }
+                ?: ""
+            "$stakePart\"${chRecord.title}\" challenge'ında harekete geçme zamanı!"
+        }
         FcmService.sendPushToUsers(
             userIds = targetUserIds,
-            title = "⚡ $cleanName seni dürttü!",
-            body = "\"$challengeTitle\" challenge'ında bu haftanın hedefi için harekete geçme zamanı!",
+            title = nudgeTitle,
+            body = nudgeBody,
             data = mapOf(
                 "type" to "CHALLENGE_UPDATE",
                 "targetTab" to "CHALLENGE",
                 "challengeId" to challengeId,
                 "actorName" to senderName,
-                "actorUserId" to currentUserId.toString()
+                "actorUserId" to currentUserId.toString(),
+                "notificationId" to "ch_nudge_${challengeId}_${nowMs / 60_000L}"
             ),
             targetApp = "HEALTHTRACK"
         )
@@ -893,11 +1001,65 @@ object HealthChallengeService {
         )
     }
 
+    suspend fun claimReward(currentUserId: Int, challengeId: String): ChallengeDto {
+        val nowMs = System.currentTimeMillis()
+        val today = LocalDate.now(istanbulZone)
+        val (dto, actorName, rewardLabel, otherUserIds) = dbQuery {
+            val chRow = HealthChallengesTable
+                .selectAll()
+                .where { HealthChallengesTable.id eq challengeId }
+                .firstOrNull()
+                ?: throw NoSuchElementException("Challenge bulunamadı.")
+            val ch = rowToChallengeRecord(chRow)
+            if (ch.status != "COMPLETED") {
+                throw IllegalStateException("Ödül yalnızca tamamlanan challenge'larda kutlanabilir.")
+            }
+            val pRows = loadParticipantsMap(listOf(challengeId))[challengeId].orEmpty()
+            val me = pRows.firstOrNull { it.userId == currentUserId && it.inviteStatus == "ACCEPTED" }
+                ?: throw IllegalArgumentException("Bu challenge'ın katılımcısı değilsin.")
+            if (ch.rewardClaimedAt == null) {
+                HealthChallengesTable.update({ HealthChallengesTable.id eq challengeId }) {
+                    it[rewardClaimedAt] = nowMs
+                    it[updatedAt] = nowMs
+                }
+            }
+            val refreshedRow = HealthChallengesTable.selectAll().where { HealthChallengesTable.id eq challengeId }.first()
+            val refreshed = rowToChallengeRecord(refreshedRow)
+            val usersMap = loadUsersMap(pRows.map { it.userId }.distinct())
+            val built = buildChallengeDto(refreshed, pRows, usersMap, currentUserId, today)
+            val actor = usersMap[currentUserId]?.name ?: "Arkadaşın"
+            val rewardName = refreshed.rewardTitle?.let { "${refreshed.rewardEmoji.orEmpty()} $it".trim() } ?: refreshed.title
+            val recipients = pRows.filter { it.userId != currentUserId && it.inviteStatus == "ACCEPTED" }.map { it.userId }
+            Quad(built, actor, rewardName, recipients)
+        }
+        if (otherUserIds.isNotEmpty()) {
+            val cleanName = actorName.substringBefore(" ").ifBlank { actorName }
+            FcmService.sendPushToUsers(
+                userIds = otherUserIds,
+                title = "🎉 Ödül Kutlandı!",
+                body = "$cleanName \"$rewardLabel\" ödülünü gerçekleştirildi olarak işaretledi!",
+                data = mapOf(
+                    "type" to "CHALLENGE_UPDATE",
+                    "targetTab" to "CHALLENGE",
+                    "challengeId" to challengeId,
+                    "actorName" to actorName,
+                    "actorUserId" to currentUserId.toString(),
+                    "notificationId" to "ch_claim_${challengeId}"
+                ),
+                targetApp = "HEALTHTRACK"
+            )
+        }
+        return dto
+    }
+
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
     private data class NudgeLookupResult(
         val targetUserIds: List<Int>,
         val senderName: String,
-        val challengeTitle: String,
-        val dbLastNudgeAt: Long?
+        val chRecord: ChallengeRecord,
+        val dbLastNudgeAt: Long?,
+        val coopRemainingLabel: String? = null
     )
 
     // ───────────────────────────────────────────────────────────────
@@ -919,7 +1081,16 @@ object HealthChallengeService {
         val note: String?,
         val winnerUserId: Int?,
         val isTie: Boolean,
-        val createdAt: Long
+        val createdAt: Long,
+        val mode: String = "COMPETITIVE",
+        val coopGoalType: String? = null,
+        val coopTargetValue: Int = 0,
+        val rewardTitle: String? = null,
+        val rewardEmoji: String? = null,
+        val penaltyTitle: String? = null,
+        val rewardClaimedAt: Long? = null,
+        val lastMilestonePct: Int = 0,
+        val lastKeepGoingPushAt: Long? = null
     )
 
     private data class ParticipantRecord(
@@ -957,7 +1128,16 @@ object HealthChallengeService {
         note = row[HealthChallengesTable.note],
         winnerUserId = row[HealthChallengesTable.winnerUserId]?.value,
         isTie = row[HealthChallengesTable.isTie],
-        createdAt = row[HealthChallengesTable.createdAt]
+        createdAt = row[HealthChallengesTable.createdAt],
+        mode = row[HealthChallengesTable.mode],
+        coopGoalType = row[HealthChallengesTable.coopGoalType],
+        coopTargetValue = row[HealthChallengesTable.coopTargetValue],
+        rewardTitle = row[HealthChallengesTable.rewardTitle],
+        rewardEmoji = row[HealthChallengesTable.rewardEmoji],
+        penaltyTitle = row[HealthChallengesTable.penaltyTitle],
+        rewardClaimedAt = row[HealthChallengesTable.rewardClaimedAt],
+        lastMilestonePct = row[HealthChallengesTable.lastMilestonePct],
+        lastKeepGoingPushAt = row[HealthChallengesTable.lastKeepGoingPushAt]
     )
 
     private fun loadParticipantsMap(challengeIds: List<String>): Map<String, List<ParticipantRecord>> {
@@ -1025,6 +1205,30 @@ object HealthChallengeService {
             val acceptedParticipants = participantsMap[ch.id].orEmpty()
                 .filter { it.inviteStatus == "ACCEPTED" }
             if (acceptedParticipants.isEmpty()) return@forEach
+
+            if (ch.mode == "COOP") {
+                val coop = computeCoopContributions(ch, acceptedParticipants, today)
+                val succeeded = ch.coopTargetValue > 0 && coop.totalValue >= ch.coopTargetValue
+                if (succeeded || today.isAfter(endLocal)) {
+                    acceptedParticipants.forEach { p ->
+                        val contrib = coop.byUser[p.userId] ?: 0
+                        HealthChallengeParticipantsTable.update({
+                            (HealthChallengeParticipantsTable.challengeId eq ch.id) and
+                                (HealthChallengeParticipantsTable.userId eq p.userId)
+                        }) {
+                            it[totalMetricValue] = contrib
+                            it[roundPoints] = if (succeeded) 1 else 0
+                        }
+                    }
+                    HealthChallengesTable.update({ HealthChallengesTable.id eq ch.id }) {
+                        it[status] = "COMPLETED"
+                        it[winnerUserId] = if (succeeded) ch.creatorId else null
+                        it[isTie] = false
+                        it[updatedAt] = nowMs
+                    }
+                }
+                return@forEach
+            }
 
             val existingRounds = HealthChallengeRoundsTable
                 .selectAll()
@@ -1300,11 +1504,34 @@ object HealthChallengeService {
             0
         }
 
+        val daysRemainingTotal = if (ch.status == "ACTIVE") {
+            val endLocal = ch.endDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            if (endLocal != null && !today.isAfter(endLocal)) {
+                ChronoUnit.DAYS.between(today, endLocal).toInt() + 1
+            } else 0
+        } else 0
+
+        val isCoop = ch.mode == "COOP"
+        val acceptedForCoop = pRows.filter { it.inviteStatus == "ACCEPTED" }
+        val coopSummary = if (isCoop && ch.startDate != null) {
+            computeCoopContributions(ch, acceptedForCoop, today)
+        } else {
+            CoopContributionSummary(totalValue = 0, byUser = emptyMap())
+        }
+        val coopTarget = ch.coopTargetValue.coerceAtLeast(0)
+        val coopCurrent = if (isCoop) {
+            if (ch.status == "PENDING") 0 else coopSummary.totalValue
+        } else 0
+        val coopPct = if (isCoop && coopTarget > 0) {
+            ((coopCurrent.toDouble() / coopTarget.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
+        } else 0
+        val coopSucceeded = isCoop && coopTarget > 0 && coopCurrent >= coopTarget
+
         val participantDtos = pRows
             .filter { it.inviteStatus != "LEFT" }
             .map { p ->
                 val u = usersMap[p.userId]
-                val currentDays = if (ch.status == "ACTIVE" && p.inviteStatus == "ACCEPTED" && currentRoundStart != null && currentRoundEnd != null) {
+                val currentDays = if (!isCoop && ch.status == "ACTIVE" && p.inviteStatus == "ACCEPTED" && currentRoundStart != null && currentRoundEnd != null) {
                     evaluateParticipantDaysInRange(p.userId, ch, currentRoundStart, currentRoundEnd, today).map {
                         ChallengeDayProgressDto(
                             date = it.dateIso,
@@ -1319,6 +1546,12 @@ object HealthChallengeService {
                     emptyList()
                 }
                 val currentRoundQualified = currentDays.count { it.isQualified }
+                val coopContrib = if (isCoop && p.inviteStatus == "ACCEPTED") {
+                    coopSummary.byUser[p.userId] ?: p.totalMetricValue
+                } else 0
+                val coopContribPct = if (isCoop && coopCurrent > 0 && coopContrib > 0) {
+                    ((coopContrib.toDouble() / coopCurrent.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
+                } else 0
 
                 ChallengeParticipantDto(
                     userId = p.userId,
@@ -1335,12 +1568,14 @@ object HealthChallengeService {
                     currentRoundQualifiedDays = currentRoundQualified,
                     hasMetCurrentRoundTarget = currentRoundQualified >= ch.targetDaysPerWeek,
                     isCurrentUser = p.userId == currentUserId,
-                    currentRoundDays = currentDays
+                    currentRoundDays = currentDays,
+                    coopContributionValue = coopContrib,
+                    coopContributionPercent = coopContribPct
                 )
             }
             .sortedWith(
                 compareByDescending<ChallengeParticipantDto> { it.inviteStatus == "ACCEPTED" }
-                    .thenByDescending { it.roundPoints }
+                    .thenByDescending { if (isCoop) it.coopContributionValue else it.roundPoints }
                     .thenByDescending { it.currentRoundQualifiedDays }
                     .thenByDescending { it.isCurrentUser }
             )
@@ -1380,7 +1615,18 @@ object HealthChallengeService {
             participants = participantDtos,
             createdAt = ch.createdAt,
             nextNudgeAvailableAtMs = nextNudgeAt,
-            nudgeCooldownRemainingSeconds = cooldownSec
+            nudgeCooldownRemainingSeconds = cooldownSec,
+            mode = ch.mode,
+            coopGoalType = ch.coopGoalType,
+            coopTargetValue = ch.coopTargetValue,
+            coopCurrentValue = coopCurrent,
+            coopProgressPercent = coopPct,
+            coopSucceeded = coopSucceeded,
+            daysRemainingTotal = daysRemainingTotal,
+            rewardTitle = ch.rewardTitle,
+            rewardEmoji = ch.rewardEmoji,
+            penaltyTitle = ch.penaltyTitle,
+            rewardClaimedAt = ch.rewardClaimedAt
         )
     }
 
@@ -1450,7 +1696,7 @@ object HealthChallengeService {
         )
         val stats = HashMap<Int, Acc>()
 
-        completedChallenges.forEach { ch ->
+        completedChallenges.filter { it.mode != "COOP" }.forEach { ch ->
             val accepted = participantsMap[ch.id].orEmpty().filter { it.inviteStatus == "ACCEPTED" }
             if (accepted.isEmpty()) return@forEach
 
@@ -1517,7 +1763,7 @@ object HealthChallengeService {
         )
         val map = HashMap<Int, H2HAcc>()
 
-        completedChallenges.forEach { ch ->
+        completedChallenges.filter { it.mode != "COOP" }.forEach { ch ->
             val accepted = participantsMap[ch.id].orEmpty().filter { it.inviteStatus == "ACCEPTED" }
             val me = accepted.firstOrNull { it.userId == currentUserId } ?: return@forEach
             val isDuel = accepted.size == 2
@@ -1558,5 +1804,432 @@ object HealthChallengeService {
                 compareByDescending<FriendChallengeH2HDto> { it.totalChallengesTogether }
                     .thenByDescending { it.duelWins }
             )
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // Co-op Calculation & Smart Challenge Push Engine
+    // ───────────────────────────────────────────────────────────────
+
+    private data class CoopContributionSummary(
+        val totalValue: Int,
+        val byUser: Map<Int, Int>
+    )
+
+    internal fun formatMetricNumber(value: Int): String {
+        val raw = value.coerceAtLeast(0).toString()
+        if (raw.length <= 3) return raw
+        return raw.reversed().chunked(3).joinToString(".").reversed()
+    }
+
+    internal fun coopUnitLabel(goalType: String?): String = when (goalType?.uppercase()) {
+        "CALORIES_BURNED" -> "kcal"
+        "WORKOUT_MINUTES" -> "dk"
+        else -> "gün"
+    }
+
+    internal fun isChallengePushQuietHours(localTime: LocalTime = LocalTime.now(istanbulZone)): Boolean {
+        val minutes = localTime.hour * 60 + localTime.minute
+        return minutes >= (22 * 60 + 30) || minutes < (8 * 60)
+    }
+
+    internal fun detectCrossedMilestone(currentPct: Int, lastMilestonePct: Int): Int? {
+        val milestones = listOf(100, 90, 75, 50, 25)
+        return milestones.firstOrNull { currentPct >= it && it > lastMilestonePct }
+    }
+
+    private fun computeCoopContributions(
+        ch: ChallengeRecord,
+        acceptedParticipants: List<ParticipantRecord>,
+        today: LocalDate
+    ): CoopContributionSummary {
+        val startIso = ch.startDate ?: return CoopContributionSummary(0, emptyMap())
+        val endIso = ch.endDate ?: today.toString()
+        val effectiveEndIso = minOf(endIso, today.toString())
+        if (effectiveEndIso < startIso || acceptedParticipants.isEmpty()) {
+            return CoopContributionSummary(0, acceptedParticipants.associate { it.userId to 0 })
+        }
+
+        val userIds = acceptedParticipants.map { it.userId }.distinct()
+        val workouts = HealthWorkoutsTable
+            .selectAll()
+            .where {
+                (HealthWorkoutsTable.userId inList userIds) and
+                    (HealthWorkoutsTable.isDeleted eq false) and
+                    (HealthWorkoutsTable.date greaterEq startIso) and
+                    (HealthWorkoutsTable.date lessEq effectiveEndIso)
+            }
+            .mapNotNull { row ->
+                val wId = row[HealthWorkoutsTable.id].value
+                val rawText = row[HealthWorkoutsTable.rawText]
+                if (isStepWorkoutRow(wId, rawText)) {
+                    null
+                } else {
+                    Triple(
+                        row[HealthWorkoutsTable.userId].value,
+                        row[HealthWorkoutsTable.date],
+                        row[HealthWorkoutsTable.caloriesBurned].coerceAtLeast(0) to row[HealthWorkoutsTable.durationMinutes].coerceAtLeast(0)
+                    )
+                }
+            }
+
+        val byUser = mutableMapOf<Int, Int>()
+        userIds.forEach { byUser[it] = 0 }
+
+        when (ch.coopGoalType?.uppercase()) {
+            "WORKOUT_MINUTES" -> {
+                workouts.forEach { (uid, _, metrics) ->
+                    byUser[uid] = (byUser[uid] ?: 0) + metrics.second
+                }
+            }
+            "WORKOUT_DAYS" -> {
+                val minMins = ch.minWorkoutMinutes.coerceAtLeast(15)
+                workouts.groupBy { it.first to it.second }.forEach { (uidDate, entries) ->
+                    val dayMins = entries.sumOf { it.third.second }
+                    if (dayMins >= minMins) {
+                        byUser[uidDate.first] = (byUser[uidDate.first] ?: 0) + 1
+                    }
+                }
+            }
+            else -> { // CALORIES_BURNED
+                workouts.forEach { (uid, _, metrics) ->
+                    byUser[uid] = (byUser[uid] ?: 0) + metrics.first
+                }
+            }
+        }
+
+        val total = byUser.values.sum()
+        return CoopContributionSummary(totalValue = total, byUser = byUser)
+    }
+
+    private fun tryReserveChallengePushInTx(
+        challengeId: String,
+        recipientUserId: Int,
+        actorUserId: Int?,
+        eventType: String,
+        dedupKey: String,
+        nowMs: Long,
+        bypassDailyCap: Boolean = false
+    ): Boolean {
+        val alreadyLogged = HealthChallengePushLogsTable
+            .selectAll()
+            .where { HealthChallengePushLogsTable.dedupKey eq dedupKey }
+            .count() > 0
+        if (alreadyLogged) return false
+
+        if (!bypassDailyCap) {
+            val cutoffMs = nowMs - 24L * 60L * 60L * 1000L
+            val sentLast24h = HealthChallengePushLogsTable
+                .selectAll()
+                .where {
+                    (HealthChallengePushLogsTable.challengeId eq challengeId) and
+                        (HealthChallengePushLogsTable.recipientUserId eq recipientUserId) and
+                        (HealthChallengePushLogsTable.sentAt greaterEq cutoffMs)
+                }
+                .count()
+            if (sentLast24h >= 2L) return false
+        }
+
+        HealthChallengePushLogsTable.insert {
+            it[HealthChallengePushLogsTable.challengeId] = challengeId
+            it[HealthChallengePushLogsTable.recipientUserId] = recipientUserId
+            it[HealthChallengePushLogsTable.actorUserId] = actorUserId
+            it[HealthChallengePushLogsTable.eventType] = eventType
+            it[HealthChallengePushLogsTable.dedupKey] = dedupKey
+            it[HealthChallengePushLogsTable.sentAt] = nowMs
+        }
+        return true
+    }
+
+    private data class QueuedChallengePush(
+        val recipientUserId: Int,
+        val challengeId: String,
+        val title: String,
+        val body: String,
+        val notificationId: String,
+        val actorUserId: Int,
+        val actorName: String,
+        val suppressWorkoutPush: Boolean
+    )
+
+    suspend fun notifyOnActivitySynced(
+        actorUserId: Int,
+        syncedWorkouts: List<WorkoutSyncDto>,
+        syncedFoods: List<FoodLogSyncDto>
+    ): Set<Int> {
+        if (syncedWorkouts.isEmpty() && syncedFoods.isEmpty()) return emptySet()
+        val nowMs = System.currentTimeMillis()
+        val today = LocalDate.now(istanbulZone)
+        val todayIso = today.toString()
+        val quietNow = isChallengePushQuietHours()
+
+        val queued = dbQuery {
+            val actor = UserEntity.findById(actorUserId) ?: return@dbQuery emptyList<QueuedChallengePush>()
+            val actorFullName = actor.name.takeIf { it.isNotBlank() } ?: actor.username.ifBlank { "Arkadaşın" }
+            val actorFirst = actorFullName.trim().substringBefore(" ").ifBlank { actorFullName }
+
+            val myChallengeIds = HealthChallengeParticipantsTable
+                .selectAll()
+                .where {
+                    (HealthChallengeParticipantsTable.userId eq actorUserId) and
+                        (HealthChallengeParticipantsTable.inviteStatus eq "ACCEPTED")
+                }
+                .map { it[HealthChallengeParticipantsTable.challengeId].value }
+                .distinct()
+            if (myChallengeIds.isEmpty()) return@dbQuery emptyList()
+
+            val activeChallenges = HealthChallengesTable
+                .selectAll()
+                .where {
+                    (HealthChallengesTable.id inList myChallengeIds) and
+                        (HealthChallengesTable.status eq "ACTIVE")
+                }
+                .map { rowToChallengeRecord(it) }
+            if (activeChallenges.isEmpty()) return@dbQuery emptyList()
+
+            val participantsMap = loadParticipantsMap(activeChallenges.map { it.id })
+            val pushes = mutableListOf<QueuedChallengePush>()
+
+            activeChallenges.forEach { ch ->
+                val accepted = participantsMap[ch.id].orEmpty().filter { it.inviteStatus == "ACCEPTED" }
+                val others = accepted.filter { it.userId != actorUserId }
+                if (others.isEmpty()) return@forEach
+
+                if (ch.mode == "COOP" && syncedWorkouts.isNotEmpty()) {
+                    val latestW = syncedWorkouts.maxByOrNull { it.updatedAt } ?: return@forEach
+                    val coop = computeCoopContributions(ch, accepted, today)
+                    val target = ch.coopTargetValue.coerceAtLeast(1)
+                    val pct = ((coop.totalValue.toDouble() / target.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
+                    val remaining = (target - coop.totalValue).coerceAtLeast(0)
+                    val unit = coopUnitLabel(ch.coopGoalType)
+                    val rewardLabel = ch.rewardTitle?.let { "${ch.rewardEmoji.orEmpty()} $it".trim() } ?: ch.title
+                    val crossedMilestone = detectCrossedMilestone(pct, ch.lastMilestonePct)
+
+                    if (crossedMilestone != null) {
+                        HealthChallengesTable.update({ HealthChallengesTable.id eq ch.id }) {
+                            it[lastMilestonePct] = crossedMilestone
+                            it[updatedAt] = nowMs
+                        }
+                        if (crossedMilestone >= 100) {
+                            settleActiveChallengesInTx(listOf(ch.id), today)
+                            accepted.forEach { member ->
+                                val dedupKey = "coop_win_${ch.id}_${member.userId}"
+                                if (tryReserveChallengePushInTx(ch.id, member.userId, actorUserId, "COOP_COMPLETED", dedupKey, nowMs, bypassDailyCap = true)) {
+                                    pushes.add(
+                                        QueuedChallengePush(
+                                            recipientUserId = member.userId,
+                                            challengeId = ch.id,
+                                            title = "🎉 Hedefe Ulaştınız! Ödül Kilidi Açıldı!",
+                                            body = "🏆 \"$rewardLabel\" artık sizin! Toplam ${formatMetricNumber(target)} $unit tamamlandı!",
+                                            notificationId = dedupKey,
+                                            actorUserId = actorUserId,
+                                            actorName = actorFullName,
+                                            suppressWorkoutPush = true
+                                        )
+                                    )
+                                }
+                            }
+                        } else if (!quietNow) {
+                            others.forEach { member ->
+                                val dedupKey = "coop_ms_${ch.id}_${crossedMilestone}_${member.userId}"
+                                if (tryReserveChallengePushInTx(ch.id, member.userId, actorUserId, "COOP_MILESTONE", dedupKey, nowMs, bypassDailyCap = true)) {
+                                    pushes.add(
+                                        QueuedChallengePush(
+                                            recipientUserId = member.userId,
+                                            challengeId = ch.id,
+                                            title = "🔥 %$crossedMilestone Tamamlandı! Keep Going!",
+                                            body = "\"$rewardLabel\" ödülüne ${formatMetricNumber(remaining)} $unit kaldı — harika gidiyorsunuz!",
+                                            notificationId = dedupKey,
+                                            actorUserId = actorUserId,
+                                            actorName = actorFullName,
+                                            suppressWorkoutPush = true
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    } else if (!quietNow && (latestW.caloriesBurned >= 80 || latestW.durationMinutes >= 15)) {
+                        val deltaText = when (ch.coopGoalType?.uppercase()) {
+                            "WORKOUT_MINUTES" -> "+${latestW.durationMinutes} dk"
+                            "WORKOUT_DAYS" -> "+1 gün"
+                            else -> "+${latestW.caloriesBurned} kcal"
+                        }
+                        others.forEach { member ->
+                            val dedupKey = "coop_contrib_${ch.id}_${actorUserId}_${latestW.id}_${member.userId}"
+                            if (tryReserveChallengePushInTx(ch.id, member.userId, actorUserId, "COOP_CONTRIBUTION", dedupKey, nowMs)) {
+                                pushes.add(
+                                    QueuedChallengePush(
+                                        recipientUserId = member.userId,
+                                        challengeId = ch.id,
+                                        title = "💪 $actorFirst $deltaText Katkı Yaptı!",
+                                        body = "\"$rewardLabel\" ödülüne %$pct ulaştınız — son ${formatMetricNumber(remaining)} $unit kaldı!",
+                                        notificationId = dedupKey,
+                                        actorUserId = actorUserId,
+                                        actorName = actorFullName,
+                                        suppressWorkoutPush = true
+                                    )
+                                )
+                            }
+                        }
+                    }
+                } else if (!quietNow && ch.mode != "COOP") {
+                    val isRelevantActivity = (ch.type == "WORKOUT_DAYS" && syncedWorkouts.any { it.date == todayIso }) ||
+                        (ch.type == "CALORIE_LIMIT" && syncedFoods.any { it.date == todayIso })
+                    if (!isRelevantActivity) return@forEach
+
+                    val startLocal = ch.startDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return@forEach
+                    val roundNum = computeCurrentRoundNumber(ch, today)
+                    val rStart = startLocal.plusDays((roundNum - 1) * 7L)
+                    val rEnd = rStart.plusDays(6)
+                    val actorDays = evaluateParticipantDaysInRange(actorUserId, ch, rStart, rEnd, today)
+                    val todayEval = actorDays.firstOrNull { it.dateIso == todayIso } ?: return@forEach
+                    if (!todayEval.isQualified) return@forEach
+
+                    val actorQualified = actorDays.count { it.isQualified }
+                    val stakeSnippet = ch.rewardTitle?.let { "🏆 \"$it\" için " } ?: ""
+
+                    others.forEach { opponent ->
+                        val oppDays = evaluateParticipantDaysInRange(opponent.userId, ch, rStart, rEnd, today)
+                        val oppQualified = oppDays.count { it.isQualified }
+                        val dedupKey = "comp_qual_${ch.id}_${actorUserId}_${todayIso}_${opponent.userId}"
+                        if (tryReserveChallengePushInTx(ch.id, opponent.userId, actorUserId, "COMPETITIVE_PROGRESS", dedupKey, nowMs)) {
+                            val (title, body) = if (actorQualified > oppQualified && !ch.penaltyTitle.isNullOrBlank()) {
+                                "👀 $actorFirst Öne Geçti ($actorQualified-$oppQualified)!" to
+                                    "\"${ch.penaltyTitle}\" cezasından kurtulmak için bugün hedefini tamamla!"
+                            } else {
+                                "⚡ $actorFirst Kazanmaya 1 Gün Daha Yaklaştı!" to
+                                    "${stakeSnippet}\"${ch.title}\" challenge'ında bugün hedefini tamamladı ($actorQualified/${ch.targetDaysPerWeek} gün). Senin sıran!"
+                            }
+                            pushes.add(
+                                QueuedChallengePush(
+                                    recipientUserId = opponent.userId,
+                                    challengeId = ch.id,
+                                    title = title,
+                                    body = body,
+                                    notificationId = dedupKey,
+                                    actorUserId = actorUserId,
+                                    actorName = actorFullName,
+                                    suppressWorkoutPush = ch.type == "WORKOUT_DAYS"
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            pushes
+        }
+
+        val workoutNotifiedUsers = mutableSetOf<Int>()
+        queued.forEach { p ->
+            FcmService.sendPushToUser(
+                userId = p.recipientUserId,
+                title = p.title,
+                body = p.body,
+                data = mapOf(
+                    "type" to "CHALLENGE_UPDATE",
+                    "targetTab" to "CHALLENGE",
+                    "challengeId" to p.challengeId,
+                    "actorName" to p.actorName,
+                    "actorUserId" to p.actorUserId.toString(),
+                    "notificationId" to p.notificationId
+                ),
+                targetApp = "HEALTHTRACK"
+            )
+            if (p.suppressWorkoutPush && p.recipientUserId != actorUserId) {
+                workoutNotifiedUsers.add(p.recipientUserId)
+            }
+        }
+        return workoutNotifiedUsers
+    }
+
+    suspend fun maybeSendKeepGoingReminders(triggerUserId: Int) {
+        val localTime = LocalTime.now(istanbulZone)
+        if (localTime.hour !in 10..20) return
+        val nowMs = System.currentTimeMillis()
+        val today = LocalDate.now(istanbulZone)
+        val todayIso = today.toString()
+        val minGapMs = 48L * 60L * 60L * 1000L
+
+        val pushes = dbQuery {
+            val myChallengeIds = HealthChallengeParticipantsTable
+                .selectAll()
+                .where {
+                    (HealthChallengeParticipantsTable.userId eq triggerUserId) and
+                        (HealthChallengeParticipantsTable.inviteStatus eq "ACCEPTED")
+                }
+                .map { it[HealthChallengeParticipantsTable.challengeId].value }
+                .distinct()
+            if (myChallengeIds.isEmpty()) return@dbQuery emptyList<QueuedChallengePush>()
+
+            val activeCoops = HealthChallengesTable
+                .selectAll()
+                .where {
+                    (HealthChallengesTable.id inList myChallengeIds) and
+                        (HealthChallengesTable.status eq "ACTIVE") and
+                        (HealthChallengesTable.mode eq "COOP")
+                }
+                .map { rowToChallengeRecord(it) }
+            if (activeCoops.isEmpty()) return@dbQuery emptyList()
+
+            val participantsMap = loadParticipantsMap(activeCoops.map { it.id })
+            val result = mutableListOf<QueuedChallengePush>()
+
+            activeCoops.forEach { ch ->
+                val startLocal = ch.startDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return@forEach
+                if (ChronoUnit.DAYS.between(startLocal, today) < 2L) return@forEach
+                val lastPush = ch.lastKeepGoingPushAt ?: 0L
+                if (lastPush > 0L && nowMs - lastPush < minGapMs) return@forEach
+
+                val accepted = participantsMap[ch.id].orEmpty().filter { it.inviteStatus == "ACCEPTED" }
+                if (accepted.isEmpty()) return@forEach
+
+                val coop = computeCoopContributions(ch, accepted, today)
+                val target = ch.coopTargetValue.coerceAtLeast(1)
+                val pct = ((coop.totalValue.toDouble() / target.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
+                if (pct >= 100) return@forEach
+
+                val remaining = (target - coop.totalValue).coerceAtLeast(0)
+                val unit = coopUnitLabel(ch.coopGoalType)
+                val rewardLabel = ch.rewardTitle?.let { "${ch.rewardEmoji.orEmpty()} $it".trim() } ?: ch.title
+
+                HealthChallengesTable.update({ HealthChallengesTable.id eq ch.id }) {
+                    it[lastKeepGoingPushAt] = nowMs
+                }
+
+                accepted.forEach { member ->
+                    val dedupKey = "coop_keepgoing_${ch.id}_${todayIso}_${member.userId}"
+                    if (tryReserveChallengePushInTx(ch.id, member.userId, null, "COOP_KEEP_GOING", dedupKey, nowMs)) {
+                        result.add(
+                            QueuedChallengePush(
+                                recipientUserId = member.userId,
+                                challengeId = ch.id,
+                                title = "🚀 Keep Going! \"$rewardLabel\" Seni Bekliyor",
+                                body = "Ödüle ${formatMetricNumber(remaining)} $unit kaldı (%$pct) — bugün küçük bir adımla yaklaş!",
+                                notificationId = dedupKey,
+                                actorUserId = 0,
+                                actorName = "HealthTrack",
+                                suppressWorkoutPush = false
+                            )
+                        )
+                    }
+                }
+            }
+            result
+        }
+
+        pushes.forEach { p ->
+            FcmService.sendPushToUser(
+                userId = p.recipientUserId,
+                title = p.title,
+                body = p.body,
+                data = mapOf(
+                    "type" to "CHALLENGE_UPDATE",
+                    "targetTab" to "CHALLENGE",
+                    "challengeId" to p.challengeId,
+                    "actorName" to p.actorName,
+                    "notificationId" to p.notificationId
+                ),
+                targetApp = "HEALTHTRACK"
+            )
+        }
     }
 }

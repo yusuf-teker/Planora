@@ -49,4 +49,23 @@ class HealthAiServiceTest {
         assertTrue(trPrompt.contains("KESİNLİKLE TÜRKÇE"))
         assertTrue(trPrompt.contains(HealthAiService.DEFAULT_WORKOUT_DISCLAIMER_TR))
     }
+
+    @Test
+    fun `menu mode food prompt instructs itemizing distinct dishes in requested language`() {
+        val trMenuPrompt = HealthAiService.buildFoodSystemPrompt(
+            date = "2026-12-04",
+            isTurkish = true,
+            mode = "MENU"
+        )
+        assertTrue(trMenuPrompt.contains("KESİNLİKLE TÜRKÇE"))
+        assertTrue(trMenuPrompt.contains("menü"))
+
+        val enMenuPrompt = HealthAiService.buildFoodSystemPrompt(
+            date = "2026-12-04",
+            isTurkish = false,
+            mode = "MENU"
+        )
+        assertTrue(enMenuPrompt.contains("STRICTLY IN ENGLISH"))
+        assertTrue(enMenuPrompt.contains("menu"))
+    }
 }

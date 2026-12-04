@@ -237,7 +237,37 @@ fun App(initialScreen: Screen? = null) {
                     }
             } else if (resolvedInitialRoute !is Screen.Login && resolvedInitialRoute !is Screen.Onboarding) {
                 // Only cancel reminders if transitioning out of a logged-in session
-e                                    sharedTitle = result.sharedTitle,
+                val reminderManager = koin.get<com.yusufteker.planora.core.reminder.ReminderManager>()
+                withContext(Dispatchers.IO) {
+                    reminderManager.cancelAllReminders()
+                }
+            }
+        }
+
+        val deepLinkUrl by DeepLinkManager.deepLinkFlow.collectAsStateWithLifecycle(initialValue = "")
+        val currentScreen = navigator.backStack.lastOrNull()
+        LaunchedEffect(deepLinkUrl, userId, currentScreen) {
+            if (deepLinkUrl.isNotEmpty() && userId != null && currentScreen is Screen.Main) { // Only handle if logged in
+                Napier.d("DEEPLINK DEBUG: Conditions met! Parsing URL with UseCase...")
+                val processDeepLinkUseCase = koin.get<com.yusufteker.planora.feature.home.domain.use_case.ProcessDeepLinkUseCase>()
+                when (val result = processDeepLinkUseCase(deepLinkUrl)) {
+                    is com.yusufteker.planora.feature.home.domain.use_case.DeepLinkResult.NavigateToEvent -> {
+                        navigator.navigate(
+                            Screen.EventDetail(
+                                eventId = result.eventId,
+                                planRoomId = result.planRoomId,
+                                sharedTitle = result.sharedTitle,
+                                sharedNote = result.sharedNote,
+                                sharedDate = result.sharedDate,
+                                sharedSender = result.sharedSender
+                            )
+                        )
+                    }
+                    is com.yusufteker.planora.feature.home.domain.use_case.DeepLinkResult.NavigateToTask -> {
+                        if (result.taskId.isNullOrEmpty()) {
+                            navigator.navigate(
+                                Screen.TaskEditor(
+                                    sharedTitle = result.sharedTitle,
                                     sharedNote = result.sharedNote,
                                     sharedDate = result.sharedDate,
                                     sharedSender = result.sharedSender

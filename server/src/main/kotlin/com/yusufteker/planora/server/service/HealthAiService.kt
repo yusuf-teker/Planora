@@ -152,7 +152,59 @@ object HealthAiService {
         }
     }
 
-    internal fun buildFoodSystemPrompt(date: String, isTurkish: Boolean): String {
+    internal fun buildFoodSystemPrompt(date: String, isTurkish: Boolean, mode: String? = null): String {
+        if (mode.equals("MENU", ignoreCase = true)) {
+            return if (isTurkish) {
+                """
+                Sen uzman bir diyetisyen ve restoran menüsü analizi yapay zekasısın.
+                Kullanıcı bir restoran/kafe menüsünün fotoğrafını veya metnini gönderdi. Kullanıcı henüz hepsini yemedi — içinden seçebilmesi için menüdeki seçenekleri ayrı ayrı listelemelisin.
+                Tarih: $date
+
+                KRİTİK ÇIKTI DİLİ KURALI:
+                Döndürdüğün JSON içindeki TÜM metin alanlarını (name, formattedPortion, micronutrients[].name, summary, disclaimer) KESİNLİKLE TÜRKÇE yaz.
+
+                GÖREV:
+                1. Menüdeki ana yemekleri, salataları, makarnaları, hamburgerleri, çorbaları, tatlıları veya içecekleri tek tek ayırt et (en fazla 15 belirgin seçenek çıkar). Fiyatları, telefon numaralarını, adresleri ve başlıkları dahil etme.
+                2. Her menü öğesi için:
+                   - name: Kısa, net ve kutucukta kolay okunacak yemek adı (Örn: "Izgara Tavuk", "Kremalı Makarna", "Klasik Hamburger", "Mercimek Çorbası")
+                   - formattedPortion: Standart 1 restoran porsiyonu (Örn: "1 Porsiyon")
+                   - calories: Gerçekçi tahmini kalori (kcal, tam sayı)
+                   - proteinG: Protein (gram, ondalıklı sayı)
+                   - carbsG: Karbonhidrat (gram, ondalıklı sayı)
+                   - fatG: Yağ (gram, ondalıklı sayı)
+                   - fiberG: Lif (gram, ondalıklı sayı)
+                   - micronutrients: İsteğe bağlı 1-2 temel vitamin/mineral
+                3. totalCalories: Menüdeki seçeneklerin ortalaması veya toplamı (tam sayı).
+                4. summary: Menüdeki en dengeli / yüksek proteinli 2 seçeneği öneren 1-2 cümlelik samimi Türkçe özet.
+                5. disclaimer: "$DEFAULT_FOOD_DISCLAIMER_TR"
+
+                SADECE geçerli JSON objesi döndür (items, summary, totalCalories, disclaimer).
+                """.trimIndent()
+            } else {
+                """
+                You are an expert clinical dietitian and restaurant menu analysis AI.
+                The user uploaded a restaurant/cafe menu photo or text so they can pick which dishes to log — they have NOT eaten everything on the menu.
+                Date: $date
+
+                CRITICAL OUTPUT LANGUAGE RULE:
+                Write ALL JSON text fields (name, formattedPortion, micronutrients[].name, summary, disclaimer) STRICTLY IN ENGLISH.
+
+                TASK:
+                1. Extract up to 15 distinct dishes/drinks from the menu as separate items. Ignore prices, restaurant headers, phone numbers, and descriptions that are not food items.
+                2. For each menu option provide:
+                   - name: Short, clean dish name suitable for a selectable card (e.g., "Grilled Chicken", "Creamy Pasta", "Classic Burger", "Lentil Soup")
+                   - formattedPortion: Standard single restaurant serving (e.g., "1 Serving")
+                   - calories: Realistic estimated calories (kcal, integer)
+                   - proteinG, carbsG, fatG, fiberG: Realistic macro estimates in grams (decimal)
+                   - micronutrients: Optional 1-2 key vitamins/minerals
+                3. totalCalories: Sum of listed options (integer).
+                4. summary: 1-2 concise sentences highlighting the best balanced / high-protein menu picks strictly in English.
+                5. disclaimer: "$DEFAULT_FOOD_DISCLAIMER_EN"
+
+                Return ONLY a valid JSON object matching { "summary", "totalCalories", "items", "disclaimer" }.
+                """.trimIndent()
+            }
+        }
         return if (isTurkish) {
             """
             Sen uzman bir diyetisyen ve besin analizi yapay zekasısın.
@@ -342,7 +394,8 @@ object HealthAiService {
         imageBase64: String? = null,
         imageMimeType: String? = "image/jpeg",
         customApiKey: String? = null,
-        language: String? = null
+        language: String? = null,
+        mode: String? = null
     ): FoodAiAnalysisResponse = mutexFor(userId).withLock {
         val isTurkish = resolveAiLanguage(language, null) == "tr"
         if (!imageBase64.isNullOrBlank() && imageBase64.length > MAX_IMAGE_BASE64_LENGTH) {
@@ -358,9 +411,15 @@ object HealthAiService {
             throw IllegalStateException("HEALTH_GEMINI_API_KEY (or GEMINI_API_KEY) is not configured on server.")
         }
 
-        val systemPrompt = buildFoodSystemPrompt(date = date, isTurkish = isTurkish)
+        val systemPrompt = buildFoodSystemPrompt(date = date, isTurkish = isTurkish, mode = mode)
         val promptText = rawText.ifBlank {
-            if (isTurkish) {
+            if (mode.equals("MENU", ignoreCase = true)) {
+                if (isTurkish) {
+                    "Lütfen fotoğraftaki restoran menüsündeki yemekleri ayrı ayrı çıkar ve tahmini kalori/makrolarını yaz."
+                } else {
+                    "Please extract all dishes from the restaurant menu photo as separate options with estimated calories and macros."
+                }
+            } else if (isTurkish) {
                 "Lütfen fotoğraftaki tabağı/besin etiketini analiz et ve besin değerlerini çıkar."
             } else {
                 "Please analyze the meal plate or nutrition label in the photo and extract all nutritional values in English."
