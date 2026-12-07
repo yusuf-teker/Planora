@@ -140,6 +140,7 @@
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>healthtrack</string>
+		<string>comgooglemaps</string>
 	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>

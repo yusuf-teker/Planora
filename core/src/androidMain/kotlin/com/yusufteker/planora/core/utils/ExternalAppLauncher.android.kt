@@ -46,6 +46,52 @@ class AndroidExternalAppLauncher(private val context: Context) : ExternalAppLaun
             false
         }
     }
+
+    override fun openLocationInMaps(query: String): Boolean {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return false
+        return try {
+            val pm = context.packageManager
+            if (trimmed.startsWith("http://", ignoreCase = true) ||
+                trimmed.startsWith("https://", ignoreCase = true)
+            ) {
+                val urlIntent = Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(urlIntent)
+                return true
+            }
+
+            val encoded = Uri.encode(trimmed)
+            val googleMapsIntent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$encoded")).apply {
+                setPackage("com.google.android.apps.maps")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (googleMapsIntent.resolveActivity(pm) != null) {
+                context.startActivity(googleMapsIntent)
+                return true
+            }
+
+            val anyMapsIntent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$encoded")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (anyMapsIntent.resolveActivity(pm) != null) {
+                context.startActivity(anyMapsIntent)
+                return true
+            }
+
+            val webIntent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://www.google.com/maps/search/?api=1&query=$encoded")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(webIntent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
 }
 
 @Composable

@@ -146,6 +146,9 @@ data class NutritionGoalSyncDto(
     val calciumMg: Double = 1000.0,
     val magnesiumMg: Double = 350.0,
     val fitnessGoal: String? = null,
+    val heightCm: Double? = null,
+    val age: Int? = null,
+    val gender: String? = null,
     val updatedAt: Long,
     val isDeleted: Boolean = false
 )
@@ -390,6 +393,9 @@ fun Route.healthRoutes() {
                                 calciumMg = it[HealthNutritionGoalsTable.calciumMg],
                                 magnesiumMg = it[HealthNutritionGoalsTable.magnesiumMg],
                                 fitnessGoal = it[HealthNutritionGoalsTable.fitnessGoal],
+                                heightCm = it[HealthNutritionGoalsTable.heightCm],
+                                age = it[HealthNutritionGoalsTable.age],
+                                gender = it[HealthNutritionGoalsTable.gender],
                                 updatedAt = it[HealthNutritionGoalsTable.updatedAt]
                             )
                         }.firstOrNull()
@@ -492,6 +498,9 @@ fun Route.healthRoutes() {
                                 it[calciumMg] = goal.calciumMg
                                 it[magnesiumMg] = goal.magnesiumMg
                                 it[fitnessGoal] = goal.fitnessGoal
+                                it[heightCm] = goal.heightCm
+                                it[age] = goal.age
+                                it[gender] = goal.gender
                                 it[updatedAt] = goal.updatedAt
                                 it[isDeleted] = goal.isDeleted
                             }
@@ -510,6 +519,9 @@ fun Route.healthRoutes() {
                                 it[calciumMg] = goal.calciumMg
                                 it[magnesiumMg] = goal.magnesiumMg
                                 it[fitnessGoal] = goal.fitnessGoal
+                                if (goal.heightCm != null) it[heightCm] = goal.heightCm
+                                if (goal.age != null) it[age] = goal.age
+                                if (!goal.gender.isNullOrBlank()) it[gender] = goal.gender
                                 it[updatedAt] = goal.updatedAt
                                 it[isDeleted] = goal.isDeleted
                             }
@@ -860,6 +872,9 @@ fun Route.healthRoutes() {
                                 calciumMg = it[HealthNutritionGoalsTable.calciumMg],
                                 magnesiumMg = it[HealthNutritionGoalsTable.magnesiumMg],
                                 fitnessGoal = it[HealthNutritionGoalsTable.fitnessGoal],
+                                heightCm = it[HealthNutritionGoalsTable.heightCm],
+                                age = it[HealthNutritionGoalsTable.age],
+                                gender = it[HealthNutritionGoalsTable.gender],
                                 updatedAt = it[HealthNutritionGoalsTable.updatedAt],
                                 isDeleted = it[HealthNutritionGoalsTable.isDeleted]
                             )

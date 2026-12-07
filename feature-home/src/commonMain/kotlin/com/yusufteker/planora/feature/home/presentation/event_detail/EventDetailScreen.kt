@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
@@ -43,6 +44,7 @@ import com.yusufteker.planora.core.ui.components.getOptimizedCloudinaryUrl
 import com.yusufteker.planora.core.utils.formatShortDate
 import com.yusufteker.planora.core.utils.formatTime
 import com.yusufteker.planora.core.utils.getCurrentTimeMs
+import com.yusufteker.planora.core.utils.rememberExternalAppLauncher
 import com.yusufteker.planora.shared.api.TaskStatus
 import com.yusufteker.planora.shared.api.TaskType
 import kotlinx.coroutines.launch
@@ -68,6 +70,7 @@ fun EventDetailScreen(
     val coroutineScope = rememberCoroutineScope()
     val shareManager = org.koin.compose.koinInject<com.yusufteker.planora.core.share.ShareManager>()
     val calendarSyncManager = org.koin.compose.koinInject<com.yusufteker.planora.core.calendar.CalendarSyncManager>()
+    val externalAppLauncher = rememberExternalAppLauncher()
     val calendarSuccessMsg = stringResource(Res.string.calendar_sync_success)
     val calendarErrorMsg = stringResource(Res.string.calendar_sync_error)
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -358,6 +361,7 @@ fun EventDetailScreen(
 
                         if (state.location.isNotBlank()) {
                             Surface(
+                                onClick = { externalAppLauncher.openLocationInMaps(state.location) },
                                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
@@ -368,7 +372,7 @@ fun EventDetailScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.LocationOn,
-                                        contentDescription = null,
+                                        contentDescription = stringResource(Res.string.open_in_maps),
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -376,7 +380,14 @@ fun EventDetailScreen(
                                         text = state.location,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+                                        modifier = Modifier.size(14.dp)
                                     )
                                 }
                             }

@@ -41,6 +41,9 @@ object HealthNutritionGoalsTable : IdTable<String>("health_nutrition_goals") {
     val calciumMg = double("calcium_mg").default(1000.0)
     val magnesiumMg = double("magnesium_mg").default(350.0)
     val fitnessGoal = varchar("fitness_goal", 50).nullable()
+    val heightCm = double("height_cm").nullable()
+    val age = integer("age").nullable()
+    val gender = varchar("gender", 20).nullable()
     val updatedAt = long("updated_at")
     val isDeleted = bool("is_deleted").default(false)
 

@@ -1071,4 +1071,5 @@
      <string name="comparison_feature_quick_add_pro">Sınırsız</string>
      <string name="premium_feature_quick_add_title">Sınırsız Hızlı Etkinlik Kartları</string>
      <string name="premium_feature_quick_add_desc">Tenis, Pilates gibi etkinlikleri uygulama içinden ve ana ekran widget\'ından günlük sınır olmadan birkaç dokunuşla ekle.</string>
+     <string name="open_in_maps">Google Haritalar\'da Aç</string>
 </resources>

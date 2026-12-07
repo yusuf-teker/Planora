@@ -1072,4 +1072,5 @@
     <string name="comparison_feature_quick_add_pro">Unlimited</string>
     <string name="premium_feature_quick_add_title">Unlimited Quick Event Cards</string>
     <string name="premium_feature_quick_add_desc">Add recurring-style habits like Tennis or Pilates in 2 taps from the home screen or interactive widgets without daily limits.</string>
+    <string name="open_in_maps">Open in Google Maps</string>
 </resources>
