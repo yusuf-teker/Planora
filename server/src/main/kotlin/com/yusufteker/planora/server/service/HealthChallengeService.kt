@@ -563,6 +563,18 @@ object HealthChallengeService {
                 throw IllegalArgumentException("Bu challenge'ın aktif katılımcısı değilsin.")
             }
 
+            val alreadyUploaded = HealthChallengePhotosTable
+                .selectAll()
+                .where {
+                    (HealthChallengePhotosTable.challengeId eq challengeId) and
+                        (HealthChallengePhotosTable.userId eq currentUserId) and
+                        (HealthChallengePhotosTable.date eq todayIso)
+                }
+                .count() > 0
+            if (alreadyUploaded) {
+                throw IllegalStateException("Bugün için zaten fotoğraf ekledin. Günde yalnızca 1 fotoğraf yüklenebilir.")
+            }
+
             computeCurrentRoundNumber(ch, today)
         }
 
