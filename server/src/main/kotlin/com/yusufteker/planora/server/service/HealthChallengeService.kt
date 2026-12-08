@@ -203,6 +203,9 @@ object HealthChallengeService {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
     private val istanbulZone = ZoneId.of("Europe/Istanbul")
+    private val photoProofRequiredFromDate: LocalDate =
+        runCatching { LocalDate.parse(System.getenv("HT_PHOTO_PROOF_REQUIRED_FROM") ?: "2026-12-08") }
+            .getOrDefault(LocalDate.of(2026, 12, 8))
     private val nudgeCooldownMap = ConcurrentHashMap<String, Long>()
     internal const val NUDGE_COOLDOWN_MS = 6 * 60 * 60 * 1000L
 
@@ -1674,10 +1677,11 @@ object HealthChallengeService {
                 val photoUrl = if (isFuture) null else photosByDate[dIso]
                 val hasPhoto = photoUrl != null
                 val hasWorkout = if (isFuture) false else eval.isQualified
+                val requiresPhotoForDay = !d.isBefore(photoProofRequiredFromDate)
                 EvaluatedDayInternal(
                     dateIso = dIso,
                     dayIndex = offset + 1,
-                    isQualified = hasWorkout && hasPhoto,
+                    isQualified = hasWorkout && (!requiresPhotoForDay || hasPhoto),
                     isFuture = isFuture,
                     actualValue = if (isFuture) 0 else eval.actualValue,
                     targetValue = eval.targetValue,
