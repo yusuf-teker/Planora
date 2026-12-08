@@ -239,3 +239,21 @@ object HealthChallengePushLogsTable : org.jetbrains.exposed.dao.id.IntIdTable("h
     val dedupKey = varchar("dedup_key", 160).uniqueIndex()
     val sentAt = long("sent_at")
 }
+
+/**
+ * Ephemeral low-resolution workout proof photos stored in Cloudflare R2.
+ * Automatically purged when a challenge round ends, completes, or is cancelled.
+ */
+object HealthChallengePhotosTable : org.jetbrains.exposed.dao.id.IntIdTable("health_challenge_photos") {
+    val challengeId = reference("challenge_id", HealthChallengesTable).index()
+    val userId = reference("user_id", UsersTable).index()
+    val roundNumber = integer("round_number")
+    val date = varchar("date", 10)
+    val photoKey = varchar("photo_key", 255)
+    val photoUrl = text("photo_url")
+    val createdAt = long("created_at")
+
+    init {
+        uniqueIndex(challengeId, userId, date)
+    }
+}

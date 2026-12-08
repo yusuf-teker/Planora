@@ -8,10 +8,14 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.sql.*
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.inList
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.less
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
@@ -48,7 +52,16 @@ data class ChallengeDayProgressDto(
     val isQualified: Boolean,
     val isFuture: Boolean,
     val actualValue: Int,
-    val targetValue: Int
+    val targetValue: Int,
+    val hasWorkout: Boolean = false,
+    val hasPhoto: Boolean = false,
+    val photoUrl: String? = null
+)
+
+@Serializable
+data class UploadChallengePhotoRequestDto(
+    val date: String,
+    val imageBase64: String
 )
 
 @Serializable
@@ -330,6 +343,7 @@ object HealthChallengeService {
 
     suspend fun getOverview(currentUserId: Int): ChallengesOverviewResponseDto {
         val today = LocalDate.now(istanbulZone)
+        val keysToPurge = mutableListOf<String>()
         val overview = dbQuery {
             val myChallengeIds = HealthChallengeParticipantsTable
                 .selectAll()
@@ -342,7 +356,7 @@ object HealthChallengeService {
             }
 
             // Settle any active challenges whose rounds or end date have passed
-            settleActiveChallengesInTx(myChallengeIds, today)
+            keysToPurge.addAll(settleActiveChallengesInTx(myChallengeIds, today))
 
             val myChallenges = HealthChallengesTable
                 .selectAll()
@@ -390,7 +404,7 @@ object HealthChallengeService {
                 .distinct()
 
             if (socialChallengeIds.isNotEmpty()) {
-                settleActiveChallengesInTx(socialChallengeIds, today)
+                keysToPurge.addAll(settleActiveChallengesInTx(socialChallengeIds, today))
             }
 
             val completedSocialChallenges = if (socialChallengeIds.isEmpty()) {
@@ -438,12 +452,16 @@ object HealthChallengeService {
                 pendingInviteCount = pendingInvites.size
             )
         }
+        if (keysToPurge.isNotEmpty()) {
+            R2StorageService.deleteObjects(keysToPurge)
+        }
         return overview
     }
 
     suspend fun getChallengeDetail(currentUserId: Int, challengeId: String): ChallengeDetailDto {
         val today = LocalDate.now(istanbulZone)
-        return dbQuery {
+        val keysToPurge = mutableListOf<String>()
+        val detail = dbQuery {
             val chRow = HealthChallengesTable
                 .selectAll()
                 .where { HealthChallengesTable.id eq challengeId }
@@ -455,7 +473,7 @@ object HealthChallengeService {
                 throw IllegalArgumentException("Bu challenge'a erişim yetkiniz yok.")
             }
 
-            settleActiveChallengesInTx(listOf(challengeId), today)
+            keysToPurge.addAll(settleActiveChallengesInTx(listOf(challengeId), today))
 
             val refreshedRow = HealthChallengesTable
                 .selectAll()
@@ -468,6 +486,170 @@ object HealthChallengeService {
             val dto = buildChallengeDto(ch, refreshedParticipants, usersMap, currentUserId, today)
             val rounds = loadRounds(challengeId, ch, refreshedParticipants, usersMap, today)
             ChallengeDetailDto(challenge = dto, rounds = rounds)
+        }
+        if (keysToPurge.isNotEmpty()) {
+            R2StorageService.deleteObjects(keysToPurge)
+        }
+        return detail
+    }
+
+    /**
+     * Uploads a live camera-only low-resolution workout proof photo for today's challenge day to Cloudflare R2.
+     */
+    suspend fun uploadChallengePhoto(
+        currentUserId: Int,
+        challengeId: String,
+        request: UploadChallengePhotoRequestDto
+    ): ChallengeDetailDto {
+        if (!R2StorageService.isConfigured()) {
+            throw IllegalStateException("Fotoğraf depolama servisi (R2) henüz yapılandırılmamış.")
+        }
+
+        val today = LocalDate.now(istanbulZone)
+        val todayIso = today.toString()
+        val reqDate = request.date.trim()
+        if (reqDate != todayIso) {
+            throw IllegalArgumentException("Kanıt fotoğrafı yalnızca bugünün antrenmanı için kameradan eklenebilir.")
+        }
+
+        val rawBase64 = request.imageBase64.trim()
+            .substringAfter("base64,", request.imageBase64.trim())
+            .replace("\n", "")
+            .replace("\r", "")
+        if (rawBase64.isEmpty()) {
+            throw IllegalArgumentException("Fotoğraf verisi boş.")
+        }
+
+        val imageBytes = try {
+            Base64.getDecoder().decode(rawBase64)
+        } catch (_: IllegalArgumentException) {
+            throw IllegalArgumentException("Geçersiz fotoğraf verisi.")
+        }
+
+        if (imageBytes.isEmpty()) {
+            throw IllegalArgumentException("Fotoğraf verisi boş.")
+        }
+        if (imageBytes.size > 512 * 1024) {
+            throw IllegalArgumentException("Fotoğraf boyutu çok büyük (maks. 512 KB).")
+        }
+
+        val roundNumber = dbQuery {
+            val chRow = HealthChallengesTable
+                .selectAll()
+                .where { HealthChallengesTable.id eq challengeId }
+                .firstOrNull()
+                ?: throw NoSuchElementException("Challenge bulunamadı.")
+            val ch = rowToChallengeRecord(chRow)
+
+            if (ch.status != "ACTIVE") {
+                throw IllegalStateException("Yalnızca aktif challenge'lara kanıt fotoğrafı eklenebilir.")
+            }
+            if (ch.type != "WORKOUT_DAYS" && ch.mode != "COOP") {
+                throw IllegalArgumentException("Kanıt fotoğrafı yalnızca spor challenge'ları için geçerlidir.")
+            }
+
+            val isAccepted = HealthChallengeParticipantsTable
+                .selectAll()
+                .where {
+                    (HealthChallengeParticipantsTable.challengeId eq challengeId) and
+                        (HealthChallengeParticipantsTable.userId eq currentUserId) and
+                        (HealthChallengeParticipantsTable.inviteStatus eq "ACCEPTED")
+                }
+                .count() > 0
+            if (!isAccepted) {
+                throw IllegalArgumentException("Bu challenge'ın aktif katılımcısı değilsin.")
+            }
+
+            computeCurrentRoundNumber(ch, today)
+        }
+
+        val (photoKey, photoUrl) = R2StorageService.uploadChallengePhoto(
+            challengeId = challengeId,
+            roundNumber = roundNumber,
+            userId = currentUserId,
+            date = todayIso,
+            imageBytes = imageBytes
+        )
+
+        val nowMs = System.currentTimeMillis()
+        dbQuery {
+            val existing = HealthChallengePhotosTable
+                .selectAll()
+                .where {
+                    (HealthChallengePhotosTable.challengeId eq challengeId) and
+                        (HealthChallengePhotosTable.userId eq currentUserId) and
+                        (HealthChallengePhotosTable.date eq todayIso)
+                }
+                .firstOrNull()
+
+            if (existing != null) {
+                HealthChallengePhotosTable.update({
+                    (HealthChallengePhotosTable.challengeId eq challengeId) and
+                        (HealthChallengePhotosTable.userId eq currentUserId) and
+                        (HealthChallengePhotosTable.date eq todayIso)
+                }) {
+                    it[HealthChallengePhotosTable.roundNumber] = roundNumber
+                    it[HealthChallengePhotosTable.photoKey] = photoKey
+                    it[HealthChallengePhotosTable.photoUrl] = photoUrl
+                    it[HealthChallengePhotosTable.createdAt] = nowMs
+                }
+            } else {
+                HealthChallengePhotosTable.insert {
+                    it[HealthChallengePhotosTable.challengeId] = challengeId
+                    it[HealthChallengePhotosTable.userId] = currentUserId
+                    it[HealthChallengePhotosTable.roundNumber] = roundNumber
+                    it[HealthChallengePhotosTable.date] = todayIso
+                    it[HealthChallengePhotosTable.photoKey] = photoKey
+                    it[HealthChallengePhotosTable.photoUrl] = photoUrl
+                    it[HealthChallengePhotosTable.createdAt] = nowMs
+                }
+            }
+
+            HealthChallengesTable.update({ HealthChallengesTable.id eq challengeId }) {
+                it[updatedAt] = nowMs
+            }
+        }
+
+        return getChallengeDetail(currentUserId, challengeId)
+    }
+
+    /**
+     * Global safety-net sweep that removes expired challenge photos from DB and R2
+     * for any completed/cancelled challenges or rounds older than the active round.
+     */
+    suspend fun cleanupExpiredChallengePhotos() {
+        val today = LocalDate.now(istanbulZone)
+        val keysToPurge = dbQuery {
+            val challengeIdsWithPhotos = HealthChallengePhotosTable
+                .select(HealthChallengePhotosTable.challengeId)
+                .withDistinct()
+                .map { it[HealthChallengePhotosTable.challengeId].value }
+            if (challengeIdsWithPhotos.isEmpty()) return@dbQuery emptyList<String>()
+
+            val challenges = HealthChallengesTable
+                .selectAll()
+                .where { HealthChallengesTable.id inList challengeIdsWithPhotos }
+                .map { rowToChallengeRecord(it) }
+
+            val collected = mutableListOf<String>()
+            // First settle any active challenges that have crossed a round/end boundary
+            val activeIds = challenges.filter { it.status == "ACTIVE" }.map { it.id }
+            if (activeIds.isNotEmpty()) {
+                collected.addAll(settleActiveChallengesInTx(activeIds, today))
+            }
+
+            // Re-fetch and purge any photos from COMPLETED/CANCELLED or previous rounds
+            val refreshed = HealthChallengesTable
+                .selectAll()
+                .where { HealthChallengesTable.id inList challengeIdsWithPhotos }
+                .map { rowToChallengeRecord(it) }
+            refreshed.forEach { ch ->
+                collected.addAll(purgeExpiredChallengePhotosInTx(ch, today))
+            }
+            collected
+        }
+        if (keysToPurge.isNotEmpty()) {
+            R2StorageService.deleteObjects(keysToPurge)
         }
     }
 
@@ -803,7 +985,7 @@ object HealthChallengeService {
 
     suspend fun leaveOrCancelChallenge(currentUserId: Int, challengeId: String) {
         val nowMs = System.currentTimeMillis()
-        dbQuery {
+        val keysToPurge = dbQuery {
             val chRow = HealthChallengesTable
                 .selectAll()
                 .where { HealthChallengesTable.id eq challengeId }
@@ -825,7 +1007,7 @@ object HealthChallengeService {
                     it[status] = "CANCELLED"
                     it[updatedAt] = nowMs
                 }
-                return@dbQuery
+                return@dbQuery purgeAllChallengePhotosInTx(challengeId)
             }
 
             if (ch.status != "ACTIVE" && ch.status != "PENDING") {
@@ -863,11 +1045,16 @@ object HealthChallengeService {
                     it[status] = "CANCELLED"
                     it[updatedAt] = nowMs
                 }
+                purgeAllChallengePhotosInTx(challengeId)
             } else {
                 HealthChallengesTable.update({ HealthChallengesTable.id eq challengeId }) {
                     it[updatedAt] = nowMs
                 }
+                purgeUserChallengePhotosInTx(challengeId, currentUserId)
             }
+        }
+        if (keysToPurge.isNotEmpty()) {
+            R2StorageService.deleteObjects(keysToPurge)
         }
     }
 
@@ -1179,8 +1366,65 @@ object HealthChallengeService {
             }
     }
 
-    private fun settleActiveChallengesInTx(challengeIds: List<String>, today: LocalDate) {
-        if (challengeIds.isEmpty()) return
+    private fun purgeAllChallengePhotosInTx(challengeId: String): List<String> {
+        val keys = HealthChallengePhotosTable
+            .select(HealthChallengePhotosTable.photoKey)
+            .where { HealthChallengePhotosTable.challengeId eq challengeId }
+            .map { it[HealthChallengePhotosTable.photoKey] }
+        if (keys.isNotEmpty()) {
+            HealthChallengePhotosTable.deleteWhere { HealthChallengePhotosTable.challengeId eq challengeId }
+        }
+        return keys
+    }
+
+    private fun purgeUserChallengePhotosInTx(challengeId: String, userId: Int): List<String> {
+        val keys = HealthChallengePhotosTable
+            .select(HealthChallengePhotosTable.photoKey)
+            .where {
+                (HealthChallengePhotosTable.challengeId eq challengeId) and
+                    (HealthChallengePhotosTable.userId eq userId)
+            }
+            .map { it[HealthChallengePhotosTable.photoKey] }
+        if (keys.isNotEmpty()) {
+            HealthChallengePhotosTable.deleteWhere {
+                (HealthChallengePhotosTable.challengeId eq challengeId) and
+                    (HealthChallengePhotosTable.userId eq userId)
+            }
+        }
+        return keys
+    }
+
+    /**
+     * Deletes challenge photos for:
+     * - COMPLETED or CANCELLED challenges (all photos)
+     * - ACTIVE challenges where round_number < currentRoundNumber (previous week ended)
+     */
+    private fun purgeExpiredChallengePhotosInTx(ch: ChallengeRecord, today: LocalDate): List<String> {
+        if (ch.status == "COMPLETED" || ch.status == "CANCELLED") {
+            return purgeAllChallengePhotosInTx(ch.id)
+        }
+        if (ch.status != "ACTIVE") return emptyList()
+        val currentRound = computeCurrentRoundNumber(ch, today)
+        if (currentRound <= 1) return emptyList()
+
+        val keys = HealthChallengePhotosTable
+            .select(HealthChallengePhotosTable.photoKey)
+            .where {
+                (HealthChallengePhotosTable.challengeId eq ch.id) and
+                    (HealthChallengePhotosTable.roundNumber less currentRound)
+            }
+            .map { it[HealthChallengePhotosTable.photoKey] }
+        if (keys.isNotEmpty()) {
+            HealthChallengePhotosTable.deleteWhere {
+                (HealthChallengePhotosTable.challengeId eq ch.id) and
+                    (HealthChallengePhotosTable.roundNumber less currentRound)
+            }
+        }
+        return keys
+    }
+
+    private fun settleActiveChallengesInTx(challengeIds: List<String>, today: LocalDate): List<String> {
+        if (challengeIds.isEmpty()) return emptyList()
         val activeChallenges = HealthChallengesTable
             .selectAll()
             .where {
@@ -1189,8 +1433,9 @@ object HealthChallengeService {
             }
             .map { rowToChallengeRecord(it) }
 
-        if (activeChallenges.isEmpty()) return
+        if (activeChallenges.isEmpty()) return emptyList()
 
+        val keysToPurge = mutableListOf<String>()
         val participantsMap = loadParticipantsMap(activeChallenges.map { it.id })
         val allUserIds = participantsMap.values.flatten().map { it.userId }.distinct()
         val usersMap = loadUsersMap(allUserIds)
@@ -1226,6 +1471,9 @@ object HealthChallengeService {
                         it[isTie] = false
                         it[updatedAt] = nowMs
                     }
+                    keysToPurge.addAll(purgeAllChallengePhotosInTx(ch.id))
+                } else {
+                    keysToPurge.addAll(purgeExpiredChallengePhotosInTx(ch, today))
                 }
                 return@forEach
             }
@@ -1334,6 +1582,8 @@ object HealthChallengeService {
                         it[status] = "ACTIVE"
                     }
                 }
+                // Purge photos from previous rounds once they have been settled
+                keysToPurge.addAll(purgeExpiredChallengePhotosInTx(ch, today))
             } else {
                 // Complete the challenge and compute overall winner
                 val refreshedParticipants = loadParticipantsMap(listOf(ch.id))[ch.id].orEmpty()
@@ -1354,8 +1604,11 @@ object HealthChallengeService {
                     it[isTie] = decision.isTie
                     it[updatedAt] = nowMs
                 }
+                // Purge all challenge photos now that the challenge has ended
+                keysToPurge.addAll(purgeAllChallengePhotosInTx(ch.id))
             }
         }
+        return keysToPurge
     }
 
     private data class EvaluatedDayInternal(
@@ -1365,7 +1618,10 @@ object HealthChallengeService {
         val isFuture: Boolean,
         val actualValue: Int,
         val targetValue: Int,
-        val metricValue: Int
+        val metricValue: Int,
+        val hasWorkout: Boolean = false,
+        val hasPhoto: Boolean = false,
+        val photoUrl: String? = null
     )
 
     private fun evaluateParticipantDaysInRange(
@@ -1378,7 +1634,8 @@ object HealthChallengeService {
         val startIso = rStart.toString()
         val endIso = rEnd.toString()
 
-        return if (ch.type == "WORKOUT_DAYS") {
+        return if (ch.type == "WORKOUT_DAYS" || ch.mode == "COOP") {
+            val minTarget = if (ch.mode == "COOP") 1 else ch.minWorkoutMinutes
             val minutesByDate = HealthWorkoutsTable
                 .selectAll()
                 .where {
@@ -1399,19 +1656,35 @@ object HealthChallengeService {
                 .groupBy({ it.first }, { it.second })
                 .mapValues { (_, list) -> list.sum() }
 
+            val photosByDate = HealthChallengePhotosTable
+                .selectAll()
+                .where {
+                    (HealthChallengePhotosTable.challengeId eq ch.id) and
+                        (HealthChallengePhotosTable.userId eq userId) and
+                        (HealthChallengePhotosTable.date greaterEq startIso) and
+                        (HealthChallengePhotosTable.date lessEq endIso)
+                }
+                .associate { it[HealthChallengePhotosTable.date] to it[HealthChallengePhotosTable.photoUrl] }
+
             (0..6).map { offset ->
                 val d = rStart.plusDays(offset.toLong())
                 val dIso = d.toString()
                 val isFuture = d.isAfter(today)
-                val eval = evaluateWorkoutDay(minutesByDate[dIso] ?: 0, ch.minWorkoutMinutes)
+                val eval = evaluateWorkoutDay(minutesByDate[dIso] ?: 0, minTarget)
+                val photoUrl = if (isFuture) null else photosByDate[dIso]
+                val hasPhoto = photoUrl != null
+                val hasWorkout = if (isFuture) false else eval.isQualified
                 EvaluatedDayInternal(
                     dateIso = dIso,
                     dayIndex = offset + 1,
-                    isQualified = if (isFuture) false else eval.isQualified,
+                    isQualified = hasWorkout && hasPhoto,
                     isFuture = isFuture,
                     actualValue = if (isFuture) 0 else eval.actualValue,
                     targetValue = eval.targetValue,
-                    metricValue = if (isFuture) 0 else eval.adherenceMetric
+                    metricValue = if (isFuture) 0 else eval.adherenceMetric,
+                    hasWorkout = hasWorkout,
+                    hasPhoto = hasPhoto,
+                    photoUrl = photoUrl
                 )
             }
         } else {
@@ -1531,7 +1804,7 @@ object HealthChallengeService {
             .filter { it.inviteStatus != "LEFT" }
             .map { p ->
                 val u = usersMap[p.userId]
-                val currentDays = if (!isCoop && ch.status == "ACTIVE" && p.inviteStatus == "ACCEPTED" && currentRoundStart != null && currentRoundEnd != null) {
+                val currentDays = if (ch.status == "ACTIVE" && p.inviteStatus == "ACCEPTED" && currentRoundStart != null && currentRoundEnd != null) {
                     evaluateParticipantDaysInRange(p.userId, ch, currentRoundStart, currentRoundEnd, today).map {
                         ChallengeDayProgressDto(
                             date = it.dateIso,
@@ -1539,7 +1812,10 @@ object HealthChallengeService {
                             isQualified = it.isQualified,
                             isFuture = it.isFuture,
                             actualValue = it.actualValue,
-                            targetValue = it.targetValue
+                            targetValue = it.targetValue,
+                            hasWorkout = it.hasWorkout,
+                            hasPhoto = it.hasPhoto,
+                            photoUrl = it.photoUrl
                         )
                     }
                 } else {

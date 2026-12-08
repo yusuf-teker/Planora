@@ -13,6 +13,7 @@ import com.yusufteker.planora.server.service.HealthLeaderboardService
 import com.yusufteker.planora.server.service.HuaweiAuthUrlResponse
 import com.yusufteker.planora.server.service.HuaweiHealthService
 import com.yusufteker.planora.server.service.RespondChallengeRequestDto
+import com.yusufteker.planora.server.service.UploadChallengePhotoRequestDto
 import com.yusufteker.planora.shared.api.TaskStatus
 import com.yusufteker.planora.shared.api.TaskType
 import com.yusufteker.planora.shared.api.TaskVisibility
@@ -1226,6 +1227,7 @@ fun Route.healthRoutes() {
                 val overview = HealthChallengeService.getOverview(userId)
                 call.application.launch {
                     runCatching { HealthChallengeService.maybeSendKeepGoingReminders(userId) }
+                    runCatching { HealthChallengeService.cleanupExpiredChallengePhotos() }
                 }
                 call.respond(HttpStatusCode.OK, overview)
             }
@@ -1325,6 +1327,24 @@ fun Route.healthRoutes() {
                     call.respond(HttpStatusCode.Conflict, mapOf("error" to (e.message ?: "Durum hatası")))
                 } catch (e: IllegalArgumentException) {
                     call.respond(HttpStatusCode.BadRequest, mapOf("error" to (e.message ?: "Geçersiz işlem")))
+                }
+            }
+
+            post("/challenges/{id}/photos") {
+                val userId = call.principal<JWTPrincipal>()?.payload?.getClaim("userId")?.asInt()
+                    ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                val challengeId = call.parameters["id"]
+                    ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Challenge ID eksik"))
+                val request = call.receive<UploadChallengePhotoRequestDto>()
+                try {
+                    val updatedDetail = HealthChallengeService.uploadChallengePhoto(userId, challengeId, request)
+                    call.respond(HttpStatusCode.OK, updatedDetail)
+                } catch (e: NoSuchElementException) {
+                    call.respond(HttpStatusCode.NotFound, mapOf("error" to (e.message ?: "Challenge bulunamadı")))
+                } catch (e: IllegalStateException) {
+                    call.respond(HttpStatusCode.Conflict, mapOf("error" to (e.message ?: "Durum hatası")))
+                } catch (e: IllegalArgumentException) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to (e.message ?: "Geçersiz istek")))
                 }
             }
         }
