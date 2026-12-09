@@ -257,3 +257,27 @@ object HealthChallengePhotosTable : org.jetbrains.exposed.dao.id.IntIdTable("hea
         uniqueIndex(challengeId, userId, date)
     }
 }
+
+/**
+ * In-app weekly/monthly workout programs shared between HealthTrack friends.
+ */
+object HealthSharedWorkoutProgramsTable : IdTable<String>("health_shared_workout_programs") {
+    override val id: Column<EntityID<String>> = varchar("id", 36).entityId()
+    val senderUserId = reference("sender_user_id", UsersTable).index()
+    val recipientUserId = reference("recipient_user_id", UsersTable).index()
+    val programName = varchar("program_name", 120)
+    val note = varchar("note", 250).nullable()
+    val daysPerWeek = integer("days_per_week").default(4)
+    val exerciseCount = integer("exercise_count").default(0)
+    val environment = varchar("environment", 20).default("GYM")
+    val splitType = varchar("split_type", 30).default("CUSTOM")
+    val goal = varchar("goal", 30).default("BUILD_MUSCLE")
+    val level = varchar("level", 30).default("INTERMEDIATE")
+    val duration = varchar("duration", 20).default("WEEKLY")
+    val programJson = text("program_json")
+    val status = varchar("status", 20).default("PENDING").index()
+    val createdAt = long("created_at")
+    val respondedAt = long("responded_at").nullable()
+
+    override val primaryKey = PrimaryKey(id)
+}

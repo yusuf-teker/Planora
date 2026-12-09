@@ -10,9 +10,12 @@ import com.yusufteker.planora.server.service.HealthAiQuotaExceededException
 import com.yusufteker.planora.server.service.HealthAiService
 import com.yusufteker.planora.server.service.HealthChallengeService
 import com.yusufteker.planora.server.service.HealthLeaderboardService
+import com.yusufteker.planora.server.service.HealthWorkoutShareService
 import com.yusufteker.planora.server.service.HuaweiAuthUrlResponse
 import com.yusufteker.planora.server.service.HuaweiHealthService
 import com.yusufteker.planora.server.service.RespondChallengeRequestDto
+import com.yusufteker.planora.server.service.RespondSharedWorkoutProgramRequestDto
+import com.yusufteker.planora.server.service.ShareWorkoutProgramRequestDto
 import com.yusufteker.planora.server.service.UploadChallengePhotoRequestDto
 import com.yusufteker.planora.shared.api.TaskStatus
 import com.yusufteker.planora.shared.api.TaskType
@@ -1345,6 +1348,59 @@ fun Route.healthRoutes() {
                     call.respond(HttpStatusCode.Conflict, mapOf("error" to (e.message ?: "Durum hatası")))
                 } catch (e: IllegalArgumentException) {
                     call.respond(HttpStatusCode.BadRequest, mapOf("error" to (e.message ?: "Geçersiz istek")))
+                }
+            }
+
+            // --- In-App Weekly Workout Program Sharing ---
+            get("/workout-programs/shared") {
+                val userId = call.principal<JWTPrincipal>()?.payload?.getClaim("userId")?.asInt()
+                    ?: return@get call.respond(HttpStatusCode.Unauthorized)
+                val overview = HealthWorkoutShareService.getSharedProgramsOverview(userId)
+                call.respond(HttpStatusCode.OK, overview)
+            }
+
+            post("/workout-programs/share") {
+                val userId = call.principal<JWTPrincipal>()?.payload?.getClaim("userId")?.asInt()
+                    ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                val request = call.receive<ShareWorkoutProgramRequestDto>()
+                try {
+                    val response = HealthWorkoutShareService.shareProgram(userId, request)
+                    call.respond(HttpStatusCode.Created, response)
+                } catch (e: NoSuchElementException) {
+                    call.respond(HttpStatusCode.NotFound, mapOf("error" to (e.message ?: "Kullanıcı bulunamadı")))
+                } catch (e: IllegalArgumentException) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to (e.message ?: "Geçersiz paylaşım isteği")))
+                }
+            }
+
+            post("/workout-programs/shared/{id}/respond") {
+                val userId = call.principal<JWTPrincipal>()?.payload?.getClaim("userId")?.asInt()
+                    ?: return@post call.respond(HttpStatusCode.Unauthorized)
+                val shareId = call.parameters["id"]
+                    ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Paylaşım ID eksik"))
+                val request = call.receive<RespondSharedWorkoutProgramRequestDto>()
+                try {
+                    val updated = HealthWorkoutShareService.respondToSharedProgram(userId, shareId, request.action)
+                    call.respond(HttpStatusCode.OK, updated)
+                } catch (e: NoSuchElementException) {
+                    call.respond(HttpStatusCode.NotFound, mapOf("error" to (e.message ?: "Paylaşılan program bulunamadı")))
+                } catch (e: IllegalArgumentException) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to (e.message ?: "Geçersiz işlem")))
+                }
+            }
+
+            delete("/workout-programs/shared/{id}") {
+                val userId = call.principal<JWTPrincipal>()?.payload?.getClaim("userId")?.asInt()
+                    ?: return@delete call.respond(HttpStatusCode.Unauthorized)
+                val shareId = call.parameters["id"]
+                    ?: return@delete call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Paylaşım ID eksik"))
+                try {
+                    HealthWorkoutShareService.deleteSharedProgram(userId, shareId)
+                    call.respond(HttpStatusCode.OK, mapOf("deleted" to true))
+                } catch (e: NoSuchElementException) {
+                    call.respond(HttpStatusCode.NotFound, mapOf("error" to (e.message ?: "Paylaşılan program bulunamadı")))
+                } catch (e: IllegalArgumentException) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to (e.message ?: "Silme yetkisi yok")))
                 }
             }
         }

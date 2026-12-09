@@ -44,10 +44,11 @@ data class FoodItemDto(
 
 @Serializable
 data class FoodAiAnalysisResponse(
+    val dishName: String? = null,
     val summary: String = "",
     val totalCalories: Int = 0,
     val items: List<FoodItemDto> = emptyList(),
-    val disclaimer: String = HealthAiService.DEFAULT_FOOD_DISCLAIMER_EN
+    val disclaimer: String = ""
 )
 
 @Serializable
@@ -153,6 +154,106 @@ object HealthAiService {
     }
 
     internal fun buildFoodSystemPrompt(date: String, isTurkish: Boolean, mode: String? = null): String {
+        if (mode.equals("PHOTO_MEAL", ignoreCase = true)) {
+            return if (isTurkish) {
+                """
+                Sen uzman bir klinik diyetisyen ve görsel yemek/içerik ayrıştırma yapay zekasısın.
+                Kullanıcı yemek tabağının veya öğününün fotoğrafını çekti ve fotoğraf üzerinden hem yemeğin adını hem de içindeki malzemeleri gramaj ve kalorileriyle tek tek görmek istiyor. Kullanıcı sonrasında bu malzemelerin gramajlarını eliyle arttırıp azaltarak günlüğüne ekleyecek.
+                Tarih: $date
+
+                KRİTİK ÇIKTI DİLİ KURALI:
+                Döndürdüğün JSON içindeki TÜM metin alanlarını (dishName, name, formattedPortion, micronutrients[].name, summary, disclaimer) KESİNLİKLE TÜRKÇE yaz.
+
+                GÖREV:
+                1. dishName: Fotoğraftaki ana yemeğin kısa, net ve doğal Türkçe adı (Örn: "Kremalı Mantarlı Tavuk", "Izgara Köfte & Pilav", "Sebzeli Omlet").
+                2. items: Fotoğraftaki yemeği ve tabaktaki tüm yan ürünleri oluşturan HER BİR MALZEMEYİ / YİYECEĞİ tek tek ayrıştır (en az 2, en fazla 10 malzeme).
+                   - Örneğin kremalı mantarlı tavuk tabağı için tek satır yazmak yerine: "Tavuk Göğsü" ("120g"), "Mantar" ("100g"), "Sıvı Krema" ("50g"), "Zeytinyağı / Tereyağı" ("10g") şeklinde içindeki malzemeleri ayrı ayrı çıkar! Tabakta pilav, salata, ekmek gibi yan ürünler varsa onları da ayrı öğe olarak ekle.
+                   - Görünür sos, krema, peynir veya pişirme yağını gerçekçi tahmini gramajla mutlaka dahil et.
+                   - Her öğe için:
+                     - name: Malzemenin/yiyeceğin net Türkçe adı (Örn: "Krema", "Mantar", "Tavuk Göğsü", "Pirinç Pilavı")
+                     - formattedPortion: Kullanıcı gramajı +/- ile kolayca ayarlayabilsin diye KESİNLİKLE gram veya ml cinsinden tahmini miktar yaz (Örn: "50g", "100g", "75g", "200ml").
+                     - calories: Bu tahmini gramaj için gerçekçi kalori (kcal, tam sayı; yaklaşık Protein*4 + Karb*4 + Yağ*9 ile tutarlı olsun)
+                     - proteinG: Protein (gram, ondalıklı sayı)
+                     - carbsG: Karbonhidrat (gram, ondalıklı sayı)
+                     - fatG: Yağ (gram, ondalıklı sayı)
+                     - fiberG: Lif (gram, ondalıklı sayı)
+                     - micronutrients: Öne çıkan 1-3 vitamin/mineral (name, amount, unit: "mg" veya "µg")
+                3. totalCalories: items listesindeki tüm malzemelerin kalori toplamı (tam sayı, kesin toplam).
+                4. summary: Yemeğin besin dengesini ve tahmini porsiyonunu özetleyen 1-2 cümlelik samimi Türkçe yorum.
+                5. disclaimer: "$DEFAULT_FOOD_DISCLAIMER_TR"
+
+                SADECE geçerli bir JSON objesi döndür:
+                {
+                  "dishName": "Kremalı Mantarlı Tavuk",
+                  "summary": "Yüksek proteinli tavuk ve mantar, kremalı sos ile zengin bir ana öğün oluşturuyor.",
+                  "totalCalories": 440,
+                  "items": [
+                    {
+                      "name": "Tavuk Göğsü",
+                      "formattedPortion": "75g",
+                      "calories": 124,
+                      "proteinG": 23.2,
+                      "carbsG": 0.0,
+                      "fatG": 2.7,
+                      "fiberG": 0.0,
+                      "micronutrients": [
+                        { "name": "B12 Vitamini", "amount": 0.3, "unit": "µg" }
+                      ]
+                    },
+                    {
+                      "name": "Mantar",
+                      "formattedPortion": "100g",
+                      "calories": 22,
+                      "proteinG": 3.1,
+                      "carbsG": 3.3,
+                      "fatG": 0.3,
+                      "fiberG": 1.0,
+                      "micronutrients": []
+                    },
+                    {
+                      "name": "Krema",
+                      "formattedPortion": "50g",
+                      "calories": 170,
+                      "proteinG": 1.2,
+                      "carbsG": 1.8,
+                      "fatG": 17.5,
+                      "fiberG": 0.0,
+                      "micronutrients": [
+                        { "name": "Kalsiyum", "amount": 35.0, "unit": "mg" }
+                      ]
+                    }
+                  ],
+                  "disclaimer": "$DEFAULT_FOOD_DISCLAIMER_TR"
+                }
+                """.trimIndent()
+            } else {
+                """
+                You are an expert clinical dietitian and visual meal-decomposition AI.
+                The user uploaded a photo of a meal/plate and wants to see BOTH the dish name AND every individual ingredient underneath with estimated gram weights and calories so they can manually increase or decrease any ingredient before logging it.
+                Date: $date
+
+                CRITICAL OUTPUT LANGUAGE RULE:
+                Write ALL JSON text fields (dishName, name, formattedPortion, micronutrients[].name, summary, disclaimer) STRICTLY IN ENGLISH.
+
+                TASK:
+                1. dishName: Short, clear dish name for the meal shown in the photo (e.g., "Creamy Mushroom Chicken", "Grilled Salmon & Rice", "Veggie Omelette").
+                2. items: Decompose the visible dish and any side items into EVERY individual ingredient/component (2 to 10 items).
+                   - For example, for creamy mushroom chicken, do NOT return a single combined item — split it into "Chicken Breast" ("120g"), "Mushrooms" ("100g"), "Heavy Cream" ("50g"), "Olive Oil / Butter" ("10g"), plus any visible sides like "Steamed Rice" ("120g").
+                   - Include realistic estimates for visible sauces, cream, cheese, dressings, or cooking oil.
+                   - For each item provide:
+                     - name: Clear ingredient name in English
+                     - formattedPortion: ALWAYS express estimated portion in grams ("50g", "100g", "75g") or milliliters ("200ml") so the user can fine-tune weights with +/- buttons.
+                     - calories: Realistic calories for that gram weight (integer, consistent with Protein*4 + Carbs*4 + Fat*9)
+                     - proteinG, carbsG, fatG, fiberG: Realistic macro estimates in grams (decimal)
+                     - micronutrients: 1-3 notable vitamins/minerals (name, amount, unit: "mg" or "µg")
+                3. totalCalories: Exact integer sum of calories across all items.
+                4. summary: Concise 1-2 sentence nutrition summary strictly in English.
+                5. disclaimer: "$DEFAULT_FOOD_DISCLAIMER_EN"
+
+                Return ONLY a valid JSON object matching { "dishName", "summary", "totalCalories", "items", "disclaimer" }.
+                """.trimIndent()
+            }
+        }
         if (mode.equals("MENU", ignoreCase = true)) {
             return if (isTurkish) {
                 """
@@ -413,7 +514,13 @@ object HealthAiService {
 
         val systemPrompt = buildFoodSystemPrompt(date = date, isTurkish = isTurkish, mode = mode)
         val promptText = rawText.ifBlank {
-            if (mode.equals("MENU", ignoreCase = true)) {
+            if (mode.equals("PHOTO_MEAL", ignoreCase = true)) {
+                if (isTurkish) {
+                    "Fotoğraftaki yemeğin adını belirle ve içindeki tüm malzemeleri tahmini gramaj (g/ml) ve kalorileriyle tek tek ayrıştır."
+                } else {
+                    "Identify the dish in this photo and break down every individual ingredient with estimated gram weights (g/ml) and calories."
+                }
+            } else if (mode.equals("MENU", ignoreCase = true)) {
                 if (isTurkish) {
                     "Lütfen fotoğraftaki restoran menüsündeki yemekleri ayrı ayrı çıkar ve tahmini kalori/makrolarını yaz."
                 } else {
@@ -435,7 +542,7 @@ object HealthAiService {
             isPremium = quota?.isPremium == true,
             isTurkish = isTurkish
         )
-        val parsed = parseFoodResponse(responseText, isTurkish)
+        val parsed = parseFoodResponse(responseText, isTurkish, mode)
         if (!usingCustomKey) {
             recordUsage(userId, ACTION_FOOD)
         }
@@ -654,14 +761,22 @@ object HealthAiService {
         return text
     }
 
-    private fun parseFoodResponse(raw: String, isTurkish: Boolean): FoodAiAnalysisResponse {
+    internal fun parseFoodResponse(raw: String, isTurkish: Boolean, mode: String? = null): FoodAiAnalysisResponse {
         val cleaned = cleanJson(raw)
         val parsed = json.decodeFromString<FoodAiAnalysisResponse>(cleaned)
-        return if (parsed.disclaimer.isBlank()) {
-            parsed.copy(disclaimer = if (isTurkish) DEFAULT_FOOD_DISCLAIMER_TR else DEFAULT_FOOD_DISCLAIMER_EN)
+        val computedTotal = if (!mode.equals("MENU", ignoreCase = true) && parsed.items.isNotEmpty()) {
+            parsed.items.sumOf { it.calories }.coerceAtLeast(0)
         } else {
-            parsed
+            parsed.totalCalories
         }
+        val normalizedDishName = parsed.dishName?.trim()?.takeIf { it.isNotBlank() }
+        return parsed.copy(
+            dishName = normalizedDishName,
+            totalCalories = computedTotal,
+            disclaimer = parsed.disclaimer.ifBlank {
+                if (isTurkish) DEFAULT_FOOD_DISCLAIMER_TR else DEFAULT_FOOD_DISCLAIMER_EN
+            }
+        )
     }
 
     private fun parseWorkoutResponse(raw: String, isTurkish: Boolean): WorkoutAiAnalysisResponse {
