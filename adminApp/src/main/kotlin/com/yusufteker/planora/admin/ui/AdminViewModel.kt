@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 enum class AdminTab {
     DASHBOARD,
     USERS,
+    APPS,
     BROADCAST
 }
 
@@ -62,7 +63,18 @@ data class AdminUiState(
 
     // Delete dialog
     val userToDelete: AdminUserSummaryDto? = null,
-    val isDeletingUser: Boolean = false
+    val isDeletingUser: Boolean = false,
+
+    // Apps: Force Update & Subscription Plans
+    val appConfigs: List<AdminAppConfigDto> = emptyList(),
+    val subscriptionPlans: List<AdminSubscriptionPlanDto> = emptyList(),
+    val selectedAppId: String = "planora",
+    val isLoadingAppsData: Boolean = false,
+    val isSavingAppConfig: Boolean = false,
+    val isSavingPlan: Boolean = false,
+    val editingPlan: AdminSubscriptionPlanDto? = null,
+    val isCreatingNewPlan: Boolean = false,
+    val showAddAppDialog: Boolean = false
 )
 
 class AdminViewModel(
@@ -175,6 +187,8 @@ class AdminViewModel(
             loadDashboardStats()
         } else if (tab == AdminTab.USERS && _uiState.value.usersList.isEmpty()) {
             searchUsers()
+        } else if (tab == AdminTab.APPS && (_uiState.value.appConfigs.isEmpty() || _uiState.value.subscriptionPlans.isEmpty())) {
+            loadAppsData()
         }
     }
 
@@ -392,5 +406,156 @@ class AdminViewModel(
 
     fun dismissMessage() {
         _uiState.update { it.copy(errorMessage = null, successMessage = null) }
+    }
+
+    // ── Apps: Force Update & Subscription Plans ─────────────────────────
+
+    fun selectApp(appId: String) {
+        _uiState.update { it.copy(selectedAppId = appId) }
+    }
+
+    fun openAddAppDialog() = _uiState.update { it.copy(showAddAppDialog = true) }
+    fun closeAddAppDialog() = _uiState.update { it.copy(showAddAppDialog = false) }
+
+    fun loadAppsData() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingAppsData = true, errorMessage = null) }
+            val configsResult = apiClient.getAppConfigs()
+            val plansResult = apiClient.getSubscriptionPlans()
+
+            val configs = configsResult.getOrElse { err ->
+                _uiState.update { it.copy(isLoadingAppsData = false, errorMessage = err.message ?: "Uygulama ayarları yüklenemedi") }
+                return@launch
+            }
+            val plans = plansResult.getOrElse { err ->
+                _uiState.update { it.copy(isLoadingAppsData = false, errorMessage = err.message ?: "Fiyat planları yüklenemedi") }
+                return@launch
+            }
+
+            _uiState.update { state ->
+                val availableIds = (configs.map { it.appId } + plans.map { it.appId }).distinct()
+                val nextSelected = if (state.selectedAppId in availableIds) state.selectedAppId else (availableIds.firstOrNull() ?: "planora")
+                state.copy(
+                    isLoadingAppsData = false,
+                    appConfigs = configs,
+                    subscriptionPlans = plans,
+                    selectedAppId = nextSelected
+                )
+            }
+        }
+    }
+
+    fun saveAppConfig(appId: String, req: UpdateAppConfigRequest, closeDialog: Boolean = false) {
+        val normalized = appId.lowercase().trim()
+        if (!normalized.matches(Regex("^[a-z0-9_-]{2,50}$"))) {
+            _uiState.update { it.copy(errorMessage = "Geçersiz appId. Küçük harf, rakam, '-' veya '_' kullanın (min 2 karakter).") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSavingAppConfig = true) }
+            apiClient.updateAppConfig(normalized, req).onSuccess { updated ->
+                _uiState.update { state ->
+                    val exists = state.appConfigs.any { it.appId == updated.appId }
+                    val updatedList = if (exists) {
+                        state.appConfigs.map { if (it.appId == updated.appId) updated else it }
+                    } else {
+                        state.appConfigs + updated
+                    }
+                    state.copy(
+                        isSavingAppConfig = false,
+                        appConfigs = updatedList,
+                        selectedAppId = updated.appId,
+                        showAddAppDialog = if (closeDialog) false else state.showAddAppDialog,
+                        successMessage = "${updated.appId} Force Update ayarları kaydedildi."
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isSavingAppConfig = false, errorMessage = err.message ?: "Ayarlar kaydedilemedi") }
+            }
+        }
+    }
+
+    fun openEditPlanDialog(plan: AdminSubscriptionPlanDto) {
+        _uiState.update { it.copy(editingPlan = plan, isCreatingNewPlan = false) }
+    }
+
+    fun openCreatePlanDialog(appId: String) {
+        val prefix = appId.lowercase().trim()
+        _uiState.update {
+            it.copy(
+                editingPlan = AdminSubscriptionPlanDto(
+                    id = "${prefix}_premium_custom",
+                    appId = prefix,
+                    name = "",
+                    priceText = "",
+                    priceAmount = 0.0,
+                    currency = "₺",
+                    period = "MONTHLY",
+                    discountPercentage = 0,
+                    isPopular = false,
+                    description = "",
+                    isActive = true,
+                    sortOrder = it.subscriptionPlans.count { p -> p.appId == prefix }
+                ),
+                isCreatingNewPlan = true
+            )
+        }
+    }
+
+    fun closePlanDialog() {
+        _uiState.update { it.copy(editingPlan = null, isCreatingNewPlan = false) }
+    }
+
+    fun saveSubscriptionPlan(planId: String, req: UpsertSubscriptionPlanRequest) {
+        val trimmedId = planId.trim()
+        if (!trimmedId.matches(Regex("^[a-zA-Z0-9_-]{3,100}$"))) {
+            _uiState.update { it.copy(errorMessage = "Plan ID geçersiz (3-100 karakter, harf/rakam/'-'/'_').") }
+            return
+        }
+        if (req.name.isBlank() || req.priceText.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Plan adı ve fiyat metni zorunludur.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSavingPlan = true) }
+            apiClient.upsertSubscriptionPlan(trimmedId, req).onSuccess { saved ->
+                _uiState.update { state ->
+                    val exists = state.subscriptionPlans.any { it.id == saved.id }
+                    val updatedList = if (exists) {
+                        state.subscriptionPlans.map { if (it.id == saved.id) saved else it }
+                    } else {
+                        state.subscriptionPlans + saved
+                    }
+                    state.copy(
+                        isSavingPlan = false,
+                        editingPlan = null,
+                        isCreatingNewPlan = false,
+                        subscriptionPlans = updatedList,
+                        successMessage = "'${saved.name}' planı kaydedildi."
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isSavingPlan = false, errorMessage = err.message ?: "Plan kaydedilemedi") }
+            }
+        }
+    }
+
+    fun deleteSubscriptionPlan(planId: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSavingPlan = true) }
+            apiClient.deleteSubscriptionPlan(planId).onSuccess {
+                _uiState.update { state ->
+                    state.copy(
+                        isSavingPlan = false,
+                        editingPlan = null,
+                        isCreatingNewPlan = false,
+                        subscriptionPlans = state.subscriptionPlans.filter { it.id != planId },
+                        successMessage = "Plan silindi."
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isSavingPlan = false, errorMessage = err.message ?: "Plan silinemedi") }
+            }
+        }
     }
 }

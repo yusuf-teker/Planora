@@ -11,6 +11,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import com.yusufteker.planora.admin.ui.AdminMainScreen
 import com.yusufteker.planora.admin.ui.AdminViewModel
+import com.yusufteker.planora.admin.ui.PlanoraAdminTheme
 
 /**
  * Planora Admin Uygulaması Başlangıç Aktivitesi.
@@ -23,8 +24,11 @@ class PlanoraAdminActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
+            PlanoraAdminTheme {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
                     AdminMainScreen(viewModel = viewModel)
                 }
             }

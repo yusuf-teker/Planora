@@ -115,8 +115,12 @@ fun AdminMainScreen(
                 },
                 actions = {
                     IconButton(onClick = {
-                        if (uiState.currentTab == AdminTab.DASHBOARD) viewModel.loadDashboardStats()
-                        else if (uiState.currentTab == AdminTab.USERS) viewModel.searchUsers()
+                        when (uiState.currentTab) {
+                            AdminTab.DASHBOARD -> viewModel.loadDashboardStats()
+                            AdminTab.USERS -> viewModel.searchUsers()
+                            AdminTab.APPS -> viewModel.loadAppsData()
+                            AdminTab.BROADCAST -> Unit
+                        }
                     }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Yenile")
                     }
@@ -135,24 +139,33 @@ fun AdminMainScreen(
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut()
             ) {
-                NavigationBar {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp
+                ) {
                     NavigationBarItem(
                         selected = uiState.currentTab == AdminTab.DASHBOARD,
                         onClick = { viewModel.setTab(AdminTab.DASHBOARD) },
                         icon = { Icon(Icons.Default.Analytics, contentDescription = null) },
-                        label = { Text("Genel Bakış") }
+                        label = { Text("Genel", maxLines = 1) }
                     )
                     NavigationBarItem(
                         selected = uiState.currentTab == AdminTab.USERS,
                         onClick = { viewModel.setTab(AdminTab.USERS) },
                         icon = { Icon(Icons.Default.People, contentDescription = null) },
-                        label = { Text("Kullanıcılar") }
+                        label = { Text("Kullanıcılar", maxLines = 1) }
+                    )
+                    NavigationBarItem(
+                        selected = uiState.currentTab == AdminTab.APPS,
+                        onClick = { viewModel.setTab(AdminTab.APPS) },
+                        icon = { Icon(Icons.Default.Tune, contentDescription = null) },
+                        label = { Text("Uygulamalar", maxLines = 1) }
                     )
                     NavigationBarItem(
                         selected = uiState.currentTab == AdminTab.BROADCAST,
                         onClick = { viewModel.setTab(AdminTab.BROADCAST) },
                         icon = { Icon(Icons.Default.Campaign, contentDescription = null) },
-                        label = { Text("Toplu Bildirim") }
+                        label = { Text("Duyuru", maxLines = 1) }
                     )
                 }
             }
@@ -169,6 +182,7 @@ fun AdminMainScreen(
             when (uiState.currentTab) {
                 AdminTab.DASHBOARD -> DashboardTabContent(viewModel, uiState)
                 AdminTab.USERS -> UsersTabContent(viewModel, uiState)
+                AdminTab.APPS -> AppsManagementTabContent(viewModel, uiState)
                 AdminTab.BROADCAST -> BroadcastTabContent(viewModel, uiState)
             }
 
@@ -541,11 +555,24 @@ private fun MetricCard(
 ) {
     Card(
         modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        shape = RoundedCornerShape(12.dp)
+        colors = CardDefaults.cardColors(containerColor = containerColor.copy(alpha = 0.35f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shape = RoundedCornerShape(16.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .padding(8.dp)
+                        .size(20.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
             Spacer(modifier = Modifier.height(12.dp))
             Text(text = value, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
             Spacer(modifier = Modifier.height(4.dp))

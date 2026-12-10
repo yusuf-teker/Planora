@@ -181,4 +181,76 @@ class AdminApiClient {
         }
         response.body<AdminDeleteUserResponse>()
     }
+
+    /**
+     * Tüm uygulamalar için Force Update & versiyon konfigürasyonlarını getirir.
+     */
+    suspend fun getAppConfigs(): Result<List<AdminAppConfigDto>> = runCatching {
+        val response = client.get("$baseUrl/admin/app-configs") {
+            attachAuth()
+        }
+        if (!response.status.isSuccess()) {
+            throw Exception("Uygulama ayarları alınamadı: HTTP ${response.status.value}")
+        }
+        response.body<List<AdminAppConfigDto>>()
+    }
+
+    /**
+     * Belirtilen uygulama için Force Update & versiyon ayarlarını oluşturur veya günceller.
+     */
+    suspend fun updateAppConfig(appId: String, req: UpdateAppConfigRequest): Result<AdminAppConfigDto> = runCatching {
+        val response = client.put("$baseUrl/admin/app-configs/$appId") {
+            attachAuth()
+            setBody(req)
+        }
+        if (!response.status.isSuccess()) {
+            throw Exception("Ayar güncellenemedi: HTTP ${response.status.value}")
+        }
+        response.body<AdminAppConfigDto>()
+    }
+
+    /**
+     * Abonelik planlarını ve fiyatlarını getirir.
+     */
+    suspend fun getSubscriptionPlans(appId: String? = null): Result<List<AdminSubscriptionPlanDto>> = runCatching {
+        val response = client.get("$baseUrl/admin/subscription-plans") {
+            attachAuth()
+            if (!appId.isNullOrBlank()) {
+                parameter("appId", appId)
+            }
+        }
+        if (!response.status.isSuccess()) {
+            throw Exception("Fiyat planları alınamadı: HTTP ${response.status.value}")
+        }
+        response.body<List<AdminSubscriptionPlanDto>>()
+    }
+
+    /**
+     * Abonelik planı oluşturur veya günceller.
+     */
+    suspend fun upsertSubscriptionPlan(
+        planId: String,
+        req: UpsertSubscriptionPlanRequest
+    ): Result<AdminSubscriptionPlanDto> = runCatching {
+        val response = client.put("$baseUrl/admin/subscription-plans/$planId") {
+            attachAuth()
+            setBody(req)
+        }
+        if (!response.status.isSuccess()) {
+            throw Exception("Fiyat planı kaydedilemedi: HTTP ${response.status.value}")
+        }
+        response.body<AdminSubscriptionPlanDto>()
+    }
+
+    /**
+     * Belirtilen abonelik planını siler.
+     */
+    suspend fun deleteSubscriptionPlan(planId: String): Result<Unit> = runCatching {
+        val response = client.delete("$baseUrl/admin/subscription-plans/$planId") {
+            attachAuth()
+        }
+        if (!response.status.isSuccess()) {
+            throw Exception("Fiyat planı silinemedi: HTTP ${response.status.value}")
+        }
+    }
 }

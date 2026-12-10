@@ -2,6 +2,8 @@ package com.yusufteker.planora.server.service
 
 import com.yusufteker.planora.server.database.DatabaseFactory.dbQuery
 import com.yusufteker.planora.server.database.tables.SubscriptionEntity
+import com.yusufteker.planora.server.database.tables.SubscriptionPlanEntity
+import com.yusufteker.planora.server.database.tables.SubscriptionPlansTable
 import com.yusufteker.planora.server.database.tables.SubscriptionsTable
 import com.yusufteker.planora.server.database.tables.UserEntity
 import com.yusufteker.planora.server.database.tables.isPremiumActive
@@ -65,11 +67,54 @@ object SubscriptionService {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    fun getPlansForApp(appId: String, offer: String? = null): List<SubscriptionPlan> {
-        val normalized = appId.lowercase().trim()
-        val isHealth = normalized == "healthtrack" || normalized == "health"
-        val prefix = if (isHealth) "healthtrack" else "planora"
+    suspend fun getPlansForApp(appId: String, offer: String? = null): List<SubscriptionPlan> {
+        val normalized = when (val raw = appId.lowercase().trim()) {
+            "health", "healthtrack" -> "healthtrack"
+            "" -> "planora"
+            else -> raw
+        }
         val isSpecialOffer = !offer.isNullOrBlank()
+
+        val dbPlans = if (org.jetbrains.exposed.sql.transactions.TransactionManager.defaultDatabase != null) {
+            runCatching {
+                dbQuery {
+                    SubscriptionPlanEntity.find {
+                        (SubscriptionPlansTable.appId eq normalized) and (SubscriptionPlansTable.isActive eq true)
+                    }.orderBy(SubscriptionPlansTable.sortOrder to SortOrder.ASC)
+                        .map { entity ->
+                            SubscriptionPlan(
+                                id = entity.id.value,
+                                name = entity.name,
+                                priceText = entity.priceText,
+                                priceAmount = entity.priceAmount,
+                                currency = entity.currency,
+                                period = if (entity.period.uppercase() == "ANNUAL") SubscriptionPeriod.ANNUAL else SubscriptionPeriod.MONTHLY,
+                                discountPercentage = entity.discountPercentage,
+                                isPopular = entity.isPopular,
+                                description = entity.description,
+                                originalPriceText = entity.originalPriceText,
+                                isLimitedTimeOffer = entity.isLimitedTimeOffer,
+                                offerBadgeText = entity.offerBadgeText,
+                                storeOfferId = entity.storeOfferId
+                            )
+                        }
+                }
+            }.getOrNull()
+        } else null
+
+        if (!dbPlans.isNullOrEmpty()) {
+            val filtered = if (isSpecialOffer) {
+                val offerPeriods = dbPlans.filter { it.isLimitedTimeOffer }.map { it.period }.toSet()
+                dbPlans.filter { it.isLimitedTimeOffer || it.period !in offerPeriods }
+            } else {
+                val nonOffer = dbPlans.filter { !it.isLimitedTimeOffer }
+                nonOffer.ifEmpty { dbPlans }
+            }
+            if (filtered.isNotEmpty()) return filtered
+        }
+
+        val isHealth = normalized == "healthtrack"
+        val prefix = if (isHealth) "healthtrack" else normalized
 
         val annualPlan = if (isSpecialOffer) {
             SubscriptionPlan(

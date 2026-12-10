@@ -162,3 +162,49 @@ data class AdminDeleteUserResponse(
     val success: Boolean,
     val message: String
 )
+
+/**
+ * Admin panelinde uygulama bazlı abonelik planı ve fiyat yapılandırması.
+ */
+@Serializable
+data class AdminSubscriptionPlanDto(
+    val id: String,
+    val appId: String,
+    val name: String,
+    val priceText: String,
+    val priceAmount: Double,
+    val currency: String = "₺",
+    val period: String = "MONTHLY",
+    val discountPercentage: Int = 0,
+    val isPopular: Boolean = false,
+    val description: String = "",
+    val originalPriceText: String? = null,
+    val isLimitedTimeOffer: Boolean = false,
+    val offerBadgeText: String? = null,
+    val storeOfferId: String? = null,
+    val isActive: Boolean = true,
+    val sortOrder: Int = 0,
+    val updatedAt: String? = null
+)
+
+/**
+ * Admin panelinden abonelik planı oluşturma / güncelleme isteği.
+ */
+@Serializable
+data class UpsertSubscriptionPlanRequest(
+    val appId: String,
+    val name: String,
+    val priceText: String,
+    val priceAmount: Double,
+    val currency: String = "₺",
+    val period: String = "MONTHLY",
+    val discountPercentage: Int = 0,
+    val isPopular: Boolean = false,
+    val description: String = "",
+    val originalPriceText: String? = null,
+    val isLimitedTimeOffer: Boolean = false,
+    val offerBadgeText: String? = null,
+    val storeOfferId: String? = null,
+    val isActive: Boolean = true,
+    val sortOrder: Int = 0
+)

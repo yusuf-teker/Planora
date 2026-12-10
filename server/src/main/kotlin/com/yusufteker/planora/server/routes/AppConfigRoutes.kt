@@ -19,9 +19,10 @@ import io.ktor.server.routing.route
  */
 fun Route.appConfigRoutes() {
     suspend fun resolveAppConfig(appId: String): AppVersionConfigDto {
-        val normalizedAppId = when (appId.lowercase().trim()) {
+        val normalizedAppId = when (val raw = appId.lowercase().trim()) {
             "healthtrack", "health" -> "healthtrack"
-            else -> "planora"
+            "" -> "planora"
+            else -> raw
         }
 
         val dbConfig = if (org.jetbrains.exposed.sql.transactions.TransactionManager.defaultDatabase != null) {

@@ -137,6 +137,21 @@ object HealthAiService {
         )
     }
 
+    private val supportedLanguageNames = mapOf(
+        "tr" to "Turkish",
+        "en" to "English",
+        "de" to "German",
+        "fr" to "French",
+        "es" to "Spanish",
+        "it" to "Italian",
+        "pt" to "Portuguese",
+        "ru" to "Russian",
+        "ja" to "Japanese",
+        "ko" to "Korean",
+        "zh" to "Simplified Chinese",
+        "nl" to "Dutch"
+    )
+
     internal fun resolveAiLanguage(bodyLanguage: String?, acceptLanguageHeader: String?): String {
         val candidate = bodyLanguage?.trim()?.takeIf { it.isNotBlank() }
             ?: acceptLanguageHeader?.trim()?.takeIf { it.isNotBlank() }
@@ -146,11 +161,15 @@ object HealthAiService {
             .substringBefore(';')
             .trim()
             .lowercase()
-        return if (primaryTag == "tr" || primaryTag.startsWith("tr-") || primaryTag.startsWith("tr_")) {
-            "tr"
-        } else {
-            "en"
-        }
+            .replace('_', '-')
+            .substringBefore('-')
+        return if (primaryTag in supportedLanguageNames) primaryTag else "en"
+    }
+
+    private fun applyTargetLanguageOverride(prompt: String, langCode: String): String {
+        if (langCode == "tr" || langCode == "en") return prompt
+        val langName = supportedLanguageNames[langCode] ?: return prompt
+        return prompt + "\n\nOVERRIDE OUTPUT LANGUAGE:\nWrite ALL human-readable JSON text fields strictly in $langName ($langCode), even if the instructions above mention English."
     }
 
     internal fun buildFoodSystemPrompt(date: String, isTurkish: Boolean, mode: String? = null): String {
@@ -498,7 +517,8 @@ object HealthAiService {
         language: String? = null,
         mode: String? = null
     ): FoodAiAnalysisResponse = mutexFor(userId).withLock {
-        val isTurkish = resolveAiLanguage(language, null) == "tr"
+        val resolvedLang = resolveAiLanguage(language, null)
+        val isTurkish = resolvedLang == "tr"
         if (!imageBase64.isNullOrBlank() && imageBase64.length > MAX_IMAGE_BASE64_LENGTH) {
             throw IllegalArgumentException(
                 if (isTurkish) "Görsel boyutu çok büyük (maksimum 6 MB)."
@@ -512,7 +532,10 @@ object HealthAiService {
             throw IllegalStateException("HEALTH_GEMINI_API_KEY (or GEMINI_API_KEY) is not configured on server.")
         }
 
-        val systemPrompt = buildFoodSystemPrompt(date = date, isTurkish = isTurkish, mode = mode)
+        val systemPrompt = applyTargetLanguageOverride(
+            buildFoodSystemPrompt(date = date, isTurkish = isTurkish, mode = mode),
+            resolvedLang
+        )
         val promptText = rawText.ifBlank {
             if (mode.equals("PHOTO_MEAL", ignoreCase = true)) {
                 if (isTurkish) {
@@ -557,7 +580,8 @@ object HealthAiService {
         customApiKey: String? = null,
         language: String? = null
     ): WorkoutAiAnalysisResponse = mutexFor(userId).withLock {
-        val isTurkish = resolveAiLanguage(language, null) == "tr"
+        val resolvedLang = resolveAiLanguage(language, null)
+        val isTurkish = resolvedLang == "tr"
         val usingCustomKey = !customApiKey.isNullOrBlank()
         val quota = if (!usingCustomKey) ensureQuotaAvailable(userId, isTurkish) else null
         val apiKey = customApiKey?.takeIf { it.isNotBlank() } ?: AppConfig.healthGeminiApiKey
@@ -570,7 +594,10 @@ object HealthAiService {
         } else {
             if (isTurkish) "70 kg (varsayılan)" else "70 kg (default)"
         }
-        val systemPrompt = buildWorkoutSystemPrompt(weightStr = weightStr, date = date, isTurkish = isTurkish)
+        val systemPrompt = applyTargetLanguageOverride(
+            buildWorkoutSystemPrompt(weightStr = weightStr, date = date, isTurkish = isTurkish),
+            resolvedLang
+        )
 
         val requestBody = buildWorkoutRequestBody(systemPrompt, rawText)
         val responseText = executeGeminiRequest(

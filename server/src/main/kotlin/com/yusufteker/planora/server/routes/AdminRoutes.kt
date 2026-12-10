@@ -649,16 +649,21 @@ fun Route.adminRoutes() {
 
         /**
          * GET /admin/app-configs
-         * Planora ve HealthTrack için uzaktan versiyon & zorunlu güncelleme (Force Update) ayarlarını döner.
+         * Tüm kayıtlı uygulamalar (Planora, HealthTrack ve sonradan eklenenler) için Force Update ayarlarını döner.
          */
         get("/app-configs") {
             if (!call.ensureAdminAuthorized()) return@get
 
             val configs = dbQuery {
                 val existing = AppConfigEntity.all().associateBy { it.id.value }
-                listOf("planora", "healthtrack").map { appId ->
+                val allAppIds = (listOf("planora", "healthtrack") + existing.keys).distinct()
+                allAppIds.map { appId ->
                     val entity = existing[appId]
-                    val appLabel = if (appId == "healthtrack") "HealthTrack" else "Planora"
+                    val appLabel = when (appId) {
+                        "healthtrack" -> "HealthTrack"
+                        "planora" -> "Planora"
+                        else -> appId.replaceFirstChar { it.uppercase() }
+                    }
                     AdminAppConfigDto(
                         appId = appId,
                         minSupportedVersion = entity?.minSupportedVersion ?: "1.0.0",
@@ -680,14 +685,14 @@ fun Route.adminRoutes() {
 
         /**
          * PUT /admin/app-configs/{appId}
-         * Belirtilen uygulama ('planora' veya 'healthtrack') için Force Update versiyonlarını günceller.
+         * Belirtilen uygulama için Force Update versiyonlarını oluşturur veya günceller.
          */
         put("/app-configs/{appId}") {
             if (!call.ensureAdminAuthorized()) return@put
 
             val appId = call.parameters["appId"]?.lowercase()?.trim()
-            if (appId != "planora" && appId != "healthtrack") {
-                call.respond(HttpStatusCode.BadRequest, "Geçersiz appId. 'planora' veya 'healthtrack' olmalıdır.")
+            if (appId.isNullOrBlank() || !appId.matches(Regex("^[a-z0-9_-]{2,50}$"))) {
+                call.respond(HttpStatusCode.BadRequest, "Geçersiz appId. Sadece küçük harf, rakam, '-' ve '_' içermelidir (2-50 karakter).")
                 return@put
             }
 
@@ -701,7 +706,11 @@ fun Route.adminRoutes() {
             val updated = dbQuery {
                 val now = Instant.now()
                 val existing = AppConfigEntity.findById(appId)
-                val appLabel = if (appId == "healthtrack") "HealthTrack" else "Planora"
+                val appLabel = when (appId) {
+                    "healthtrack" -> "HealthTrack"
+                    "planora" -> "Planora"
+                    else -> appId.replaceFirstChar { it.uppercase() }
+                }
                 val entity = existing ?: AppConfigEntity.new(appId) {
                     forceUpdateTitleTr = "Zorunlu Güncelleme"
                     forceUpdateTitleEn = "Update Required"
@@ -733,6 +742,152 @@ fun Route.adminRoutes() {
             }
 
             call.respond(HttpStatusCode.OK, updated)
+        }
+
+        /**
+         * GET /admin/subscription-plans
+         * Tüm uygulamaların (veya ?appId= ile filtrelenmiş) abonelik planlarını listeler.
+         */
+        get("/subscription-plans") {
+            if (!call.ensureAdminAuthorized()) return@get
+
+            val appIdFilter = call.request.queryParameters["appId"]?.lowercase()?.trim()?.takeIf { it.isNotBlank() }
+            val plans = dbQuery {
+                val query = if (appIdFilter != null) {
+                    SubscriptionPlanEntity.find { SubscriptionPlansTable.appId eq appIdFilter }
+                } else {
+                    SubscriptionPlanEntity.all()
+                }
+                query.orderBy(
+                    SubscriptionPlansTable.appId to SortOrder.ASC,
+                    SubscriptionPlansTable.sortOrder to SortOrder.ASC
+                ).map { entity ->
+                    AdminSubscriptionPlanDto(
+                        id = entity.id.value,
+                        appId = entity.appId,
+                        name = entity.name,
+                        priceText = entity.priceText,
+                        priceAmount = entity.priceAmount,
+                        currency = entity.currency,
+                        period = entity.period,
+                        discountPercentage = entity.discountPercentage,
+                        isPopular = entity.isPopular,
+                        description = entity.description,
+                        originalPriceText = entity.originalPriceText,
+                        isLimitedTimeOffer = entity.isLimitedTimeOffer,
+                        offerBadgeText = entity.offerBadgeText,
+                        storeOfferId = entity.storeOfferId,
+                        isActive = entity.isActive,
+                        sortOrder = entity.sortOrder,
+                        updatedAt = entity.updatedAt.toString()
+                    )
+                }
+            }
+            call.respond(HttpStatusCode.OK, plans)
+        }
+
+        /**
+         * PUT /admin/subscription-plans/{planId}
+         * Abonelik planı oluşturur veya mevcut planı günceller.
+         */
+        put("/subscription-plans/{planId}") {
+            if (!call.ensureAdminAuthorized()) return@put
+
+            val planId = call.parameters["planId"]?.trim()
+            if (planId.isNullOrBlank() || !planId.matches(Regex("^[a-zA-Z0-9_-]{3,100}$"))) {
+                call.respond(HttpStatusCode.BadRequest, "Geçersiz planId. 3-100 karakter, harf/rakam/'-'/'_' olmalıdır.")
+                return@put
+            }
+
+            val req = try {
+                call.receive<UpsertSubscriptionPlanRequest>()
+            } catch (e: Exception) {
+                call.respond(HttpStatusCode.BadRequest, "Geçersiz istek gövdesi: ${e.message}")
+                return@put
+            }
+
+            val normalizedAppId = req.appId.lowercase().trim()
+            if (!normalizedAppId.matches(Regex("^[a-z0-9_-]{2,50}$"))) {
+                call.respond(HttpStatusCode.BadRequest, "Geçersiz appId.")
+                return@put
+            }
+            val normalizedPeriod = if (req.period.uppercase().trim() == "ANNUAL") "ANNUAL" else "MONTHLY"
+
+            val saved = dbQuery {
+                val now = Instant.now()
+                val entity = SubscriptionPlanEntity.findById(planId) ?: SubscriptionPlanEntity.new(planId) {
+                    appId = normalizedAppId
+                    name = req.name.trim()
+                    priceText = req.priceText.trim()
+                    priceAmount = req.priceAmount
+                }
+                entity.appId = normalizedAppId
+                entity.name = req.name.trim()
+                entity.priceText = req.priceText.trim()
+                entity.priceAmount = req.priceAmount
+                entity.currency = req.currency.trim().ifBlank { "₺" }
+                entity.period = normalizedPeriod
+                entity.discountPercentage = req.discountPercentage.coerceIn(0, 99)
+                entity.isPopular = req.isPopular
+                entity.description = req.description.trim()
+                entity.originalPriceText = req.originalPriceText?.trim()?.takeIf { it.isNotBlank() }
+                entity.isLimitedTimeOffer = req.isLimitedTimeOffer
+                entity.offerBadgeText = req.offerBadgeText?.trim()?.takeIf { it.isNotBlank() }
+                entity.storeOfferId = req.storeOfferId?.trim()?.takeIf { it.isNotBlank() }
+                entity.isActive = req.isActive
+                entity.sortOrder = req.sortOrder
+                entity.updatedAt = now
+
+                AdminSubscriptionPlanDto(
+                    id = entity.id.value,
+                    appId = entity.appId,
+                    name = entity.name,
+                    priceText = entity.priceText,
+                    priceAmount = entity.priceAmount,
+                    currency = entity.currency,
+                    period = entity.period,
+                    discountPercentage = entity.discountPercentage,
+                    isPopular = entity.isPopular,
+                    description = entity.description,
+                    originalPriceText = entity.originalPriceText,
+                    isLimitedTimeOffer = entity.isLimitedTimeOffer,
+                    offerBadgeText = entity.offerBadgeText,
+                    storeOfferId = entity.storeOfferId,
+                    isActive = entity.isActive,
+                    sortOrder = entity.sortOrder,
+                    updatedAt = entity.updatedAt.toString()
+                )
+            }
+            call.respond(HttpStatusCode.OK, saved)
+        }
+
+        /**
+         * DELETE /admin/subscription-plans/{planId}
+         * Belirtilen abonelik planını siler.
+         */
+        delete("/subscription-plans/{planId}") {
+            if (!call.ensureAdminAuthorized()) return@delete
+
+            val planId = call.parameters["planId"]?.trim()
+            if (planId.isNullOrBlank()) {
+                call.respond(HttpStatusCode.BadRequest, "Geçersiz planId.")
+                return@delete
+            }
+
+            val deleted = dbQuery {
+                val entity = SubscriptionPlanEntity.findById(planId)
+                if (entity != null) {
+                    entity.delete()
+                    true
+                } else false
+            }
+
+            if (!deleted) {
+                call.respond(HttpStatusCode.NotFound, "Plan bulunamadı: $planId")
+                return@delete
+            }
+
+            call.respond(HttpStatusCode.OK, mapOf("deleted" to true, "planId" to planId))
         }
     }
 }
