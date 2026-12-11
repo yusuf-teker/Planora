@@ -2,7 +2,12 @@ package com.yusufteker.planora.admin.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.yusufteker.planora.admin.data.AdminAdjustStreakRequest
 import com.yusufteker.planora.admin.data.AdminApiClient
+import com.yusufteker.planora.admin.data.AdminNeonPresetDto
+import com.yusufteker.planora.admin.data.AdminNeonQueryRequest
+import com.yusufteker.planora.admin.data.AdminNeonQueryResponse
+import com.yusufteker.planora.admin.data.AdminUserStreakDto
 import com.yusufteker.planora.shared.api.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,6 +18,7 @@ import kotlinx.coroutines.launch
 enum class AdminTab {
     DASHBOARD,
     USERS,
+    NEON,
     APPS,
     BROADCAST
 }
@@ -30,7 +36,7 @@ data class AdminUiState(
     val successMessage: String? = null,
 
     // Login State
-    val serverUrl: String = "https://pulse-7b4z.onrender.com",
+    val serverUrl: String = "https://healthtrack-38ke.onrender.com",
     val adminSecretInput: String = "",
     val loginIdentifierInput: String = "",
     val loginPasswordInput: String = "",
@@ -74,7 +80,28 @@ data class AdminUiState(
     val isSavingPlan: Boolean = false,
     val editingPlan: AdminSubscriptionPlanDto? = null,
     val isCreatingNewPlan: Boolean = false,
-    val showAddAppDialog: Boolean = false
+    val showAddAppDialog: Boolean = false,
+
+    // Streaks & Neon SQL Console
+    val streaksList: List<AdminUserStreakDto> = emptyList(),
+    val isLoadingStreaks: Boolean = false,
+    val adjustingStreakUserId: Int? = null,
+    val neonPresets: List<AdminNeonPresetDto> = emptyList(),
+    val customSqlInput: String = "",
+    val allowNeonWrite: Boolean = false,
+    val isRunningNeon: Boolean = false,
+    val neonResult: AdminNeonQueryResponse? = null,
+
+    // Dashboard Metric Detail Sheet
+    val metricDetailTitle: String? = null,
+    val metricDetailResult: AdminNeonQueryResponse? = null,
+    val isLoadingMetricDetail: Boolean = false,
+
+    // Selected User Detail Sheet (Streak + User-scoped SQL + Tasks)
+    val detailUser: AdminUserSummaryDto? = null,
+    val detailUserStreak: AdminUserStreakDto? = null,
+    val detailUserSqlResult: AdminNeonQueryResponse? = null,
+    val isRunningDetailUserSql: Boolean = false
 )
 
 class AdminViewModel(
@@ -115,6 +142,8 @@ class AdminViewModel(
                     )
                 }
                 searchUsers()
+                loadStreaks()
+                loadNeonPresets()
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
@@ -161,6 +190,8 @@ class AdminViewModel(
                 }
                 loadDashboardStats()
                 searchUsers()
+                loadStreaks()
+                loadNeonPresets()
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(isLoading = false, errorMessage = "Giriş başarısız: ${err.message}")
@@ -189,6 +220,196 @@ class AdminViewModel(
             searchUsers()
         } else if (tab == AdminTab.APPS && (_uiState.value.appConfigs.isEmpty() || _uiState.value.subscriptionPlans.isEmpty())) {
             loadAppsData()
+        } else if (tab == AdminTab.NEON) {
+            if (_uiState.value.neonPresets.isEmpty()) loadNeonPresets()
+            if (_uiState.value.streaksList.isEmpty()) loadStreaks()
+        }
+    }
+
+    // ── Streaks & Neon SQL Console ────────────────────────────────────────
+
+    fun loadStreaks(query: String? = null) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingStreaks = true) }
+            apiClient.getHealthStreaks(query)
+                .onSuccess { list ->
+                    _uiState.update { current ->
+                        val refreshedDetail = current.detailUser?.let { du ->
+                            list.firstOrNull { it.userId == du.id } ?: current.detailUserStreak
+                        }
+                        current.copy(
+                            isLoadingStreaks = false,
+                            streaksList = list,
+                            detailUserStreak = refreshedDetail
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoadingStreaks = false, errorMessage = err.message) }
+                }
+        }
+    }
+
+    fun adjustUserStreak(
+        userId: Int,
+        targetStreakDays: Int? = null,
+        addDate: String? = null,
+        clearAdminBackfills: Boolean = false
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(adjustingStreakUserId = userId, errorMessage = null) }
+            apiClient.adjustHealthStreak(
+                AdminAdjustStreakRequest(
+                    userId = userId,
+                    targetStreakDays = targetStreakDays,
+                    addDate = addDate,
+                    clearAdminBackfills = clearAdminBackfills
+                )
+            ).onSuccess { updated ->
+                _uiState.update { current ->
+                    val nextList = if (current.streaksList.any { it.userId == updated.userId }) {
+                        current.streaksList.map { if (it.userId == updated.userId) updated else it }
+                    } else {
+                        listOf(updated) + current.streaksList
+                    }
+                    current.copy(
+                        adjustingStreakUserId = null,
+                        streaksList = nextList,
+                        detailUserStreak = if (current.detailUser?.id == updated.userId) updated else current.detailUserStreak,
+                        successMessage = "${updated.name} serisi güncellendi → 🔥 ${updated.currentStreakDays} gün"
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(adjustingStreakUserId = null, errorMessage = err.message ?: "Seri güncellenemedi") }
+            }
+        }
+    }
+
+    fun loadNeonPresets() {
+        viewModelScope.launch {
+            apiClient.getNeonPresets()
+                .onSuccess { presets -> _uiState.update { it.copy(neonPresets = presets) } }
+                .onFailure { /* silent on initial boot */ }
+        }
+    }
+
+    fun onCustomSqlChange(sql: String) = _uiState.update { it.copy(customSqlInput = sql) }
+    fun onAllowNeonWriteChange(allow: Boolean) = _uiState.update { it.copy(allowNeonWrite = allow) }
+
+    fun runNeonPreset(preset: AdminNeonPresetDto) {
+        _uiState.update { it.copy(customSqlInput = preset.sql) }
+        runNeonQuery(presetId = preset.id, sql = null, allowWrite = preset.isWrite)
+    }
+
+    fun runNeonQuery(
+        presetId: String? = null,
+        sql: String? = _uiState.value.customSqlInput,
+        allowWrite: Boolean = _uiState.value.allowNeonWrite
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRunningNeon = true, errorMessage = null) }
+            apiClient.runNeonQuery(
+                AdminNeonQueryRequest(
+                    presetId = presetId,
+                    customSql = if (presetId != null) null else sql,
+                    allowWrite = allowWrite
+                )
+            ).onSuccess { res ->
+                _uiState.update { it.copy(isRunningNeon = false, neonResult = res) }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isRunningNeon = false,
+                        neonResult = AdminNeonQueryResponse(success = false, error = err.message ?: "SQL hatası")
+                    )
+                }
+            }
+        }
+    }
+
+    // ── Dashboard Metric Detail Sheet ─────────────────────────────────────
+
+    fun openMetricDetail(title: String, sql: String) {
+        _uiState.update {
+            it.copy(
+                metricDetailTitle = title,
+                metricDetailResult = null,
+                isLoadingMetricDetail = true
+            )
+        }
+        viewModelScope.launch {
+            apiClient.runNeonQuery(AdminNeonQueryRequest(customSql = sql, allowWrite = false))
+                .onSuccess { res ->
+                    _uiState.update { it.copy(isLoadingMetricDetail = false, metricDetailResult = res) }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingMetricDetail = false,
+                            metricDetailResult = AdminNeonQueryResponse(success = false, error = err.message)
+                        )
+                    }
+                }
+        }
+    }
+
+    fun closeMetricDetail() {
+        _uiState.update { it.copy(metricDetailTitle = null, metricDetailResult = null, isLoadingMetricDetail = false) }
+    }
+
+    // ── Clickable User Detail Sheet (Streak + User SQL + Tasks) ───────────
+
+    fun openUserDetail(user: AdminUserSummaryDto) {
+        val cachedStreak = _uiState.value.streaksList.firstOrNull { it.userId == user.id }
+        _uiState.update {
+            it.copy(
+                detailUser = user,
+                detailUserStreak = cachedStreak,
+                detailUserSqlResult = null,
+                selectedUserTasks = emptyList()
+            )
+        }
+        loadUserTasks(user.id)
+        if (cachedStreak == null) {
+            viewModelScope.launch {
+                apiClient.getHealthStreaks(user.id.toString()).onSuccess { list ->
+                    val found = list.firstOrNull { it.userId == user.id }
+                    if (found != null) {
+                        _uiState.update { cur ->
+                            if (cur.detailUser?.id == user.id) cur.copy(detailUserStreak = found) else cur
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun closeUserDetail() {
+        _uiState.update {
+            it.copy(
+                detailUser = null,
+                detailUserStreak = null,
+                detailUserSqlResult = null,
+                isRunningDetailUserSql = false
+            )
+        }
+    }
+
+    fun runDetailUserSql(sql: String, allowWrite: Boolean = false) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRunningDetailUserSql = true, detailUserSqlResult = null) }
+            apiClient.runNeonQuery(AdminNeonQueryRequest(customSql = sql, allowWrite = allowWrite))
+                .onSuccess { res ->
+                    _uiState.update { it.copy(isRunningDetailUserSql = false, detailUserSqlResult = res) }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isRunningDetailUserSql = false,
+                            detailUserSqlResult = AdminNeonQueryResponse(success = false, error = err.message)
+                        )
+                    }
+                }
         }
     }
 

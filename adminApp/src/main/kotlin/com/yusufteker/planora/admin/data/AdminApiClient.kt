@@ -8,7 +8,60 @@ import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+
+@Serializable
+data class AdminUserStreakDto(
+    val userId: Int,
+    val name: String,
+    val username: String,
+    val email: String,
+    val currentStreakDays: Int,
+    val longestStreakDays: Int,
+    val lastActiveDate: String? = null,
+    val activeDatesLast14: List<String> = emptyList(),
+    val foodDaysCount: Int = 0,
+    val workoutDaysCount: Int = 0,
+    val weightDaysCount: Int = 0,
+    val adminBackfillCount: Int = 0
+)
+
+@Serializable
+data class AdminAdjustStreakRequest(
+    val userId: Int,
+    val targetStreakDays: Int? = null,
+    val addDate: String? = null,
+    val clearAdminBackfills: Boolean = false
+)
+
+@Serializable
+data class AdminNeonPresetDto(
+    val id: String,
+    val title: String,
+    val description: String,
+    val category: String = "READ",
+    val sql: String,
+    val isWrite: Boolean = false
+)
+
+@Serializable
+data class AdminNeonQueryRequest(
+    val presetId: String? = null,
+    val customSql: String? = null,
+    val allowWrite: Boolean = false
+)
+
+@Serializable
+data class AdminNeonQueryResponse(
+    val success: Boolean,
+    val columns: List<String> = emptyList(),
+    val rows: List<List<String>> = emptyList(),
+    val affectedRows: Int = 0,
+    val durationMs: Long = 0,
+    val executedSql: String = "",
+    val error: String? = null
+)
 
 /**
  * Planora Admin API istemcisi.
@@ -22,7 +75,7 @@ class AdminApiClient {
         encodeDefaults = true
     }
 
-    var baseUrl: String = "https://pulse-7b4z.onrender.com"
+    var baseUrl: String = "https://healthtrack-38ke.onrender.com"
     var adminToken: String? = null
     var adminSecretKey: String = ""
 
@@ -252,5 +305,51 @@ class AdminApiClient {
         if (!response.status.isSuccess()) {
             throw Exception("Fiyat planı silinemedi: HTTP ${response.status.value}")
         }
+    }
+
+    suspend fun getHealthStreaks(query: String? = null): Result<List<AdminUserStreakDto>> = runCatching {
+        val response = client.get("$baseUrl/admin/health/streaks") {
+            attachAuth()
+            if (!query.isNullOrBlank()) {
+                parameter("q", query)
+            }
+        }
+        if (!response.status.isSuccess()) {
+            throw Exception("Seriler alınamadı: HTTP ${response.status.value}")
+        }
+        response.body<List<AdminUserStreakDto>>()
+    }
+
+    suspend fun adjustHealthStreak(req: AdminAdjustStreakRequest): Result<AdminUserStreakDto> = runCatching {
+        val response = client.post("$baseUrl/admin/health/streaks/adjust") {
+            attachAuth()
+            setBody(req)
+        }
+        if (!response.status.isSuccess()) {
+            throw Exception("Seri güncellenemedi: HTTP ${response.status.value}")
+        }
+        response.body<AdminUserStreakDto>()
+    }
+
+    suspend fun getNeonPresets(): Result<List<AdminNeonPresetDto>> = runCatching {
+        val response = client.get("$baseUrl/admin/neon/presets") {
+            attachAuth()
+        }
+        if (!response.status.isSuccess()) {
+            throw Exception("Neon komutları alınamadı: HTTP ${response.status.value}")
+        }
+        response.body<List<AdminNeonPresetDto>>()
+    }
+
+    suspend fun runNeonQuery(req: AdminNeonQueryRequest): Result<AdminNeonQueryResponse> = runCatching {
+        val response = client.post("$baseUrl/admin/neon/run") {
+            attachAuth()
+            setBody(req)
+        }
+        if (!response.status.isSuccess()) {
+            val bodyText = runCatching { response.body<AdminNeonQueryResponse>().error }.getOrNull()
+            throw Exception(bodyText ?: "SQL çalıştırılamadı: HTTP ${response.status.value}")
+        }
+        response.body<AdminNeonQueryResponse>()
     }
 }

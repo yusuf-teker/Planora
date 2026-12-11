@@ -116,8 +116,18 @@ fun AdminMainScreen(
                 actions = {
                     IconButton(onClick = {
                         when (uiState.currentTab) {
-                            AdminTab.DASHBOARD -> viewModel.loadDashboardStats()
-                            AdminTab.USERS -> viewModel.searchUsers()
+                            AdminTab.DASHBOARD -> {
+                                viewModel.loadDashboardStats()
+                                viewModel.loadStreaks()
+                            }
+                            AdminTab.USERS -> {
+                                viewModel.searchUsers()
+                                viewModel.loadStreaks()
+                            }
+                            AdminTab.NEON -> {
+                                viewModel.loadNeonPresets()
+                                viewModel.loadStreaks()
+                            }
                             AdminTab.APPS -> viewModel.loadAppsData()
                             AdminTab.BROADCAST -> Unit
                         }
@@ -153,13 +163,19 @@ fun AdminMainScreen(
                         selected = uiState.currentTab == AdminTab.USERS,
                         onClick = { viewModel.setTab(AdminTab.USERS) },
                         icon = { Icon(Icons.Default.People, contentDescription = null) },
-                        label = { Text("Kullanıcılar", maxLines = 1) }
+                        label = { Text("Kullanıcılar", maxLines = 1, fontSize = 10.sp) }
+                    )
+                    NavigationBarItem(
+                        selected = uiState.currentTab == AdminTab.NEON,
+                        onClick = { viewModel.setTab(AdminTab.NEON) },
+                        icon = { Icon(Icons.Default.Terminal, contentDescription = null) },
+                        label = { Text("Neon", maxLines = 1, fontSize = 10.sp) }
                     )
                     NavigationBarItem(
                         selected = uiState.currentTab == AdminTab.APPS,
                         onClick = { viewModel.setTab(AdminTab.APPS) },
                         icon = { Icon(Icons.Default.Tune, contentDescription = null) },
-                        label = { Text("Uygulamalar", maxLines = 1) }
+                        label = { Text("Uygulamalar", maxLines = 1, fontSize = 10.sp) }
                     )
                     NavigationBarItem(
                         selected = uiState.currentTab == AdminTab.BROADCAST,
@@ -182,6 +198,7 @@ fun AdminMainScreen(
             when (uiState.currentTab) {
                 AdminTab.DASHBOARD -> DashboardTabContent(viewModel, uiState)
                 AdminTab.USERS -> UsersTabContent(viewModel, uiState)
+                AdminTab.NEON -> NeonSqlAndStreaksTab(viewModel, uiState)
                 AdminTab.APPS -> AppsManagementTabContent(viewModel, uiState)
                 AdminTab.BROADCAST -> BroadcastTabContent(viewModel, uiState)
             }
@@ -225,6 +242,51 @@ fun AdminMainScreen(
             isDeleting = uiState.isDeletingUser,
             onConfirm = viewModel::confirmDeleteUser,
             onDismiss = viewModel::closeDeleteDialog
+        )
+    }
+
+    // Tıklanan Kullanıcı Detay & Seri & SQL Bottom Sheet
+    uiState.detailUser?.let { detailUser ->
+        UserDetailBottomSheet(
+            user = detailUser,
+            streak = uiState.detailUserStreak,
+            isAdjustingStreak = uiState.adjustingStreakUserId == detailUser.id,
+            sqlResult = uiState.detailUserSqlResult,
+            isRunningSql = uiState.isRunningDetailUserSql,
+            onAdjustStreak = { targetDays, addDate, clearBackfills ->
+                viewModel.adjustUserStreak(
+                    userId = detailUser.id,
+                    targetStreakDays = targetDays,
+                    addDate = addDate,
+                    clearAdminBackfills = clearBackfills
+                )
+            },
+            onRunUserSql = { sql, allowWrite -> viewModel.runDetailUserSql(sql, allowWrite) },
+            onViewTasks = {
+                viewModel.closeUserDetail()
+                viewModel.selectUser(detailUser)
+            },
+            onToggleRole = { viewModel.toggleRole(detailUser) },
+            onSetPremiumDays = { isPremium, days -> viewModel.setPremium(detailUser, isPremium, days) },
+            onSendPush = {
+                viewModel.closeUserDetail()
+                viewModel.openPushDialog(detailUser)
+            },
+            onDeleteUser = {
+                viewModel.closeUserDetail()
+                viewModel.openDeleteDialog(detailUser)
+            },
+            onDismiss = viewModel::closeUserDetail
+        )
+    }
+
+    // Genel Sekmesi Metrik Detay Bottom Sheet
+    uiState.metricDetailTitle?.let { title ->
+        MetricDetailBottomSheet(
+            title = title,
+            result = uiState.metricDetailResult,
+            isLoading = uiState.isLoadingMetricDetail,
+            onDismiss = viewModel::closeMetricDetail
         )
     }
 }
@@ -455,11 +517,22 @@ private fun DashboardTabContent(viewModel: AdminViewModel, uiState: AdminUiState
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text(
-                text = "Sistem Metrikleri",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Sistem Metrikleri",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Detay için karta dokun",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
         if (stats != null) {
@@ -470,14 +543,26 @@ private fun DashboardTabContent(viewModel: AdminViewModel, uiState: AdminUiState
                         title = "Toplam Kullanıcı",
                         value = "${stats.totalUsers}",
                         icon = Icons.Default.Group,
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        onClick = {
+                            viewModel.openMetricDetail(
+                                title = "Son 30 Kullanıcı",
+                                sql = "SELECT id, name, username, role, is_premium, created_at FROM users ORDER BY id DESC LIMIT 30"
+                            )
+                        }
                     )
                     MetricCard(
                         modifier = Modifier.weight(1f),
                         title = "Premium Üye",
                         value = "${stats.totalPremiumUsers}",
                         icon = Icons.Default.Star,
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        onClick = {
+                            viewModel.openMetricDetail(
+                                title = "Premium Üyeler",
+                                sql = "SELECT id, name, username, email, premium_expires_at FROM users WHERE is_premium = true ORDER BY id DESC LIMIT 50"
+                            )
+                        }
                     )
                 }
             }
@@ -489,14 +574,26 @@ private fun DashboardTabContent(viewModel: AdminViewModel, uiState: AdminUiState
                         title = "Toplam Görev",
                         value = "${stats.totalTasks}",
                         icon = Icons.Default.CheckCircle,
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        onClick = {
+                            viewModel.openMetricDetail(
+                                title = "En Çok Görev Ekleyenler",
+                                sql = "SELECT u.id, u.username, COUNT(t.id) AS gorev_sayisi FROM tasks t JOIN users u ON u.id = t.user_id GROUP BY u.id, u.username ORDER BY gorev_sayisi DESC LIMIT 20"
+                            )
+                        }
                     )
                     MetricCard(
                         modifier = Modifier.weight(1f),
                         title = "Plan Odaları",
                         value = "${stats.totalRooms}",
                         icon = Icons.Default.MeetingRoom,
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        onClick = {
+                            viewModel.openMetricDetail(
+                                title = "Son Plan Odaları",
+                                sql = "SELECT id, title, created_at FROM plan_rooms ORDER BY created_at DESC LIMIT 20"
+                            )
+                        }
                     )
                 }
             }
@@ -508,7 +605,13 @@ private fun DashboardTabContent(viewModel: AdminViewModel, uiState: AdminUiState
                         title = "Sosyal Postlar",
                         value = "${stats.totalPosts}",
                         icon = Icons.Default.Forum,
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        onClick = {
+                            viewModel.openMetricDetail(
+                                title = "Son Sosyal Postlar",
+                                sql = "SELECT p.id, u.username, LEFT(p.content, 50) AS icerik, p.created_at FROM posts p JOIN users u ON u.id = p.user_id ORDER BY p.created_at DESC LIMIT 20"
+                            )
+                        }
                     )
                     MetricCard(
                         modifier = Modifier.weight(1f),
@@ -519,8 +622,85 @@ private fun DashboardTabContent(viewModel: AdminViewModel, uiState: AdminUiState
                         },
                         value = "${stats.totalFcmDevices}",
                         icon = Icons.Default.NotificationsActive,
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        onClick = {
+                            viewModel.openMetricDetail(
+                                title = "Platform Bazlı FCM Dağılımı",
+                                sql = "SELECT platform, COUNT(*) AS token_sayisi, COUNT(DISTINCT user_id) AS tekil_kullanici FROM fcm_tokens GROUP BY platform ORDER BY token_sayisi DESC"
+                            )
+                        }
                     )
+                }
+            }
+
+            // HealthTrack En Yüksek Seriler Özeti
+            if (uiState.streaksList.isNotEmpty()) {
+                item {
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "🔥 En Aktif Seriler",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        TextButton(onClick = { viewModel.setTab(AdminTab.NEON) }) {
+                            Text("Tümünü Gör & Neon", fontSize = 12.sp)
+                        }
+                    }
+                }
+                items(uiState.streaksList.take(5), key = { "dash_stk_${it.userId}" }) { s ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val summary = uiState.usersList.firstOrNull { it.id == s.userId } ?: AdminUserSummaryDto(
+                                    id = s.userId,
+                                    name = s.name,
+                                    username = s.username,
+                                    email = s.email,
+                                    role = "USER",
+                                    isPremium = false,
+                                    taskCount = 0,
+                                    roomCount = 0,
+                                    fcmDeviceCount = 0,
+                                    createdAt = ""
+                                )
+                                viewModel.openUserDetail(summary)
+                            },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(s.name, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(
+                                    "@${s.username} • Son: ${s.lastActiveDate ?: "-"}",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFFF97316).copy(alpha = 0.18f)
+                            ) {
+                                Text(
+                                    text = "🔥 ${s.currentStreakDays} gün",
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = Color(0xFFFB923C)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         } else {
@@ -551,10 +731,11 @@ private fun MetricCard(
     title: String,
     value: String,
     icon: ImageVector,
-    containerColor: Color
+    containerColor: Color,
+    onClick: () -> Unit = {}
 ) {
     Card(
-        modifier = modifier,
+        modifier = modifier.clickable(onClick = onClick),
         colors = CardDefaults.cardColors(containerColor = containerColor.copy(alpha = 0.35f)),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         shape = RoundedCornerShape(16.dp)
@@ -605,8 +786,11 @@ private fun UsersTabContent(viewModel: AdminViewModel, uiState: AdminUiState) {
             modifier = Modifier.fillMaxSize()
         ) {
             items(uiState.usersList, key = { it.id }) { user ->
+                val userStreak = uiState.streaksList.firstOrNull { it.userId == user.id }
                 UserCard(
                     user = user,
+                    streakDays = userStreak?.currentStreakDays,
+                    onClick = { viewModel.openUserDetail(user) },
                     onViewTasks = { viewModel.selectUser(user) },
                     onToggleRole = { viewModel.toggleRole(user) },
                     onTogglePremium = {
@@ -623,6 +807,8 @@ private fun UsersTabContent(viewModel: AdminViewModel, uiState: AdminUiState) {
 @Composable
 private fun UserCard(
     user: AdminUserSummaryDto,
+    streakDays: Int? = null,
+    onClick: () -> Unit = {},
     onViewTasks: () -> Unit,
     onToggleRole: () -> Unit,
     onTogglePremium: () -> Unit,
@@ -630,7 +816,9 @@ private fun UserCard(
     onDeleteUser: () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
     ) {
@@ -718,8 +906,17 @@ private fun UserCard(
             // İstatistik satırı
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                if (streakDays != null) {
+                    Text(
+                        text = "🔥 ${streakDays}g",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFFB923C)
+                    )
+                }
                 Text("Görev: ${user.taskCount}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Oda: ${user.roomCount}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
