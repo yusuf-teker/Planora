@@ -1469,6 +1469,49 @@ private fun PushImagePickerSection(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var urlWarning by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(imageUrl) {
+        val trimmed = imageUrl.trim()
+        if (trimmed.isBlank()) {
+            urlWarning = null
+            return@LaunchedEffect
+        }
+        if (trimmed.startsWith("blob:", ignoreCase = true)) {
+            urlWarning = "blob: adresleri başka cihazlardan açılamaz. Görseli indirip 'Galeriden Seç' kullanın veya geçerli bir https:// resim linki yapıştırın."
+            return@LaunchedEffect
+        }
+        if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
+            urlWarning = "Görsel URL'si http:// veya https:// ile başlamalıdır."
+            return@LaunchedEffect
+        }
+        delay(400)
+        urlWarning = withContext(Dispatchers.IO) {
+            runCatching {
+                val conn = (java.net.URL(trimmed).openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "HEAD"
+                    connectTimeout = 4000
+                    readTimeout = 4000
+                    instanceFollowRedirects = true
+                }
+                try {
+                    val contentType = conn.contentType?.lowercase().orEmpty()
+                    val contentLength = conn.contentLengthLong
+                    when {
+                        contentType.isNotBlank() && !contentType.startsWith("image/") ->
+                            "Bu link doğrudan resim dosyası değil (web sayfası olabilir). Direkt .jpg/.png linki yapıştırın."
+                        contentLength > 1_048_576L -> {
+                            val mb = String.format(java.util.Locale.US, "%.2f", contentLength / (1024.0 * 1024.0))
+                            "Görsel $mb MB — Android FCM 1 MB üzeri görselleri göstermez! Küçültün veya 'Galeriden Seç' kullanın."
+                        }
+                        else -> null
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrNull()
+        }
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -1568,6 +1611,33 @@ private fun PushImagePickerSection(
                     .keepVisibleAboveIme(),
                 shape = RoundedCornerShape(10.dp)
             )
+
+            if (urlWarning != null) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = urlWarning!!,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+            }
 
             if (imageUrl.isNotBlank()) {
                 Box(
@@ -1697,7 +1767,9 @@ private fun BroadcastTabContent(viewModel: AdminViewModel, uiState: AdminUiState
             OutlinedTextField(
                 value = uiState.broadcastBody,
                 onValueChange = viewModel::onBroadcastBodyChanged,
-                label = { Text("Duyuru Metni") },
+                label = {
+                    Text(if (uiState.broadcastImageUrl.isNotBlank()) "Duyuru Metni (Opsiyonel)" else "Duyuru Metni")
+                },
                 supportingText = {
                     Text("${uiState.broadcastBody.length}/240 karakter (Önerilen: ≤ 140)")
                 },
@@ -1710,7 +1782,7 @@ private fun BroadcastTabContent(viewModel: AdminViewModel, uiState: AdminUiState
 
             Button(
                 onClick = {
-                    if (uiState.broadcastTitle.isBlank() || uiState.broadcastBody.isBlank()) {
+                    if (uiState.broadcastTitle.isBlank() || (uiState.broadcastBody.isBlank() && uiState.broadcastImageUrl.isBlank())) {
                         viewModel.sendBroadcast()
                     } else {
                         showConfirmDialog = true
@@ -1917,7 +1989,9 @@ private fun SendPushDialog(
                 OutlinedTextField(
                     value = body,
                     onValueChange = onBodyChange,
-                    label = { Text("Mesaj") },
+                    label = {
+                        Text(if (imageUrl.isNotBlank()) "Mesaj (Opsiyonel)" else "Mesaj")
+                    },
                     supportingText = { Text("${body.length}/240") },
                     modifier = Modifier
                         .fillMaxWidth()

@@ -635,8 +635,12 @@ class AdminViewModel(
         val title = _uiState.value.pushTitle.trim()
         val body = _uiState.value.pushBody.trim()
         val imageUrl = _uiState.value.pushImageUrl.trim().ifBlank { null }
-        if (title.isBlank() || body.isBlank()) {
-            _uiState.update { it.copy(errorMessage = "Başlık ve mesaj zorunludur.") }
+        if (title.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Başlık zorunludur.") }
+            return
+        }
+        if (body.isBlank() && imageUrl == null) {
+            _uiState.update { it.copy(errorMessage = "Görsel yoksa mesaj zorunludur.") }
             return
         }
 
@@ -704,8 +708,12 @@ class AdminViewModel(
         val title = _uiState.value.broadcastTitle.trim()
         val body = _uiState.value.broadcastBody.trim()
         val imageUrl = _uiState.value.broadcastImageUrl.trim().ifBlank { null }
-        if (title.isBlank() || body.isBlank()) {
-            _uiState.update { it.copy(errorMessage = "Duyuru başlığı ve metni zorunludur.") }
+        if (title.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Duyuru başlığı zorunludur.") }
+            return
+        }
+        if (body.isBlank() && imageUrl == null) {
+            _uiState.update { it.copy(errorMessage = "Görsel yoksa duyuru metni zorunludur.") }
             return
         }
 
