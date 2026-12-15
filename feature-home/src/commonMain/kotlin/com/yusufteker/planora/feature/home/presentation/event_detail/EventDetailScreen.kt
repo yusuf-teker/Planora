@@ -11,9 +11,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
@@ -24,8 +27,12 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.yusufteker.planora.core.ui.components.rememberAppImagePickerLauncher
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -75,6 +82,17 @@ fun EventDetailScreen(
     val calendarErrorMsg = stringResource(Res.string.calendar_sync_error)
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showQuickDuplicateSheet by remember { mutableStateOf(false) }
+    var showReplacePhotoWarningDialog by remember { mutableStateOf(false) }
+    var showDeletePhotoDialog by remember { mutableStateOf(false) }
+    var showFullScreenPhoto by remember { mutableStateOf(false) }
+
+    val eventPhotoPickerLauncher = rememberAppImagePickerLauncher(
+        onResult = { bytes ->
+            if (bytes != null) {
+                viewModel.onEvent(EventDetailEvent.OnEventPhotoSelected(bytes))
+            }
+        }
+    )
 
     LaunchedEffect(Unit) {
         val scope = this
@@ -620,6 +638,157 @@ fun EventDetailScreen(
                     }
                 }
 
+                // Shared Room Event Moment Photo Card (1 photo per shared event)
+                if (state.planRoomId != null) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PhotoCamera,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(Res.string.event_photo_title),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+
+                                if (!state.photoUrl.isNullOrBlank() && !state.isUploadingPhoto && !state.isDeletingPhoto) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        TextButton(
+                                            onClick = { showReplacePhotoWarningDialog = true },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.CameraAlt,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = stringResource(Res.string.event_photo_replace),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { showDeletePhotoDialog = true },
+                                            modifier = Modifier.size(36.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = stringResource(Res.string.event_photo_delete),
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (!state.photoUrl.isNullOrBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(4f / 3f)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                                        .clickable(enabled = !state.isUploadingPhoto && !state.isDeletingPhoto) {
+                                            showFullScreenPhoto = true
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AsyncImage(
+                                        model = getOptimizedCloudinaryUrl(state.photoUrl!!),
+                                        contentDescription = state.title,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                    if (state.isUploadingPhoto || state.isDeletingPhoto) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(Color.Black.copy(alpha = 0.45f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            CircularProgressIndicator(color = Color.White)
+                                        }
+                                    }
+                                }
+
+                                if (!state.photoUploadedByName.isNullOrBlank()) {
+                                    Text(
+                                        text = stringResource(Res.string.event_photo_uploaded_by, state.photoUploadedByName!!),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            } else {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 18.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        if (state.isUploadingPhoto) {
+                                            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                                        } else {
+                                            Text(
+                                                text = stringResource(Res.string.event_photo_empty_hint),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            FilledTonalButton(
+                                                onClick = { eventPhotoPickerLauncher.launch() },
+                                                shape = RoundedCornerShape(12.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.AddAPhoto,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = stringResource(Res.string.event_photo_add),
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Description Card (No "(Optional)", localized label_description)
                 if (state.description.isNotBlank()) {
                     Card(
@@ -949,5 +1118,103 @@ fun EventDetailScreen(
                 viewModel.onEvent(EventDetailEvent.OnQuickDuplicate(selectedMs))
             }
         )
+    }
+
+    if (showReplacePhotoWarningDialog) {
+        val warningMessage = if (!state.photoUploadedByName.isNullOrBlank()) {
+            stringResource(Res.string.event_photo_replace_warning_msg_by, state.photoUploadedByName!!)
+        } else {
+            stringResource(Res.string.event_photo_replace_warning_msg)
+        }
+        AlertDialog(
+            onDismissRequest = { showReplacePhotoWarningDialog = false },
+            title = { Text(stringResource(Res.string.event_photo_replace_warning_title), fontWeight = FontWeight.Bold) },
+            text = { Text(warningMessage) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showReplacePhotoWarningDialog = false
+                        eventPhotoPickerLauncher.launch()
+                    }
+                ) {
+                    Text(
+                        text = stringResource(Res.string.event_photo_replace_confirm),
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReplacePhotoWarningDialog = false }) {
+                    Text(stringResource(Res.string.cancel))
+                }
+            }
+        )
+    }
+
+    if (showDeletePhotoDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeletePhotoDialog = false },
+            title = { Text(stringResource(Res.string.event_photo_delete_confirm_title), fontWeight = FontWeight.Bold) },
+            text = { Text(stringResource(Res.string.event_photo_delete_confirm_msg)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeletePhotoDialog = false
+                        viewModel.onEvent(EventDetailEvent.OnDeleteEventPhoto)
+                    }
+                ) {
+                    Text(
+                        text = stringResource(Res.string.action_delete),
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeletePhotoDialog = false }) {
+                    Text(stringResource(Res.string.cancel))
+                }
+            }
+        )
+    }
+
+    if (showFullScreenPhoto && !state.photoUrl.isNullOrBlank()) {
+        Dialog(
+            onDismissRequest = { showFullScreenPhoto = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.94f))
+                    .clickable { showFullScreenPhoto = false },
+                contentAlignment = Alignment.Center
+            ) {
+                AsyncImage(
+                    model = getOptimizedCloudinaryUrl(state.photoUrl!!),
+                    contentDescription = state.title,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
+                    contentScale = ContentScale.Fit
+                )
+                IconButton(
+                    onClick = { showFullScreenPhoto = false },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(16.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.5f))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = stringResource(Res.string.cancel),
+                        tint = Color.White
+                    )
+                }
+            }
+        }
     }
 }

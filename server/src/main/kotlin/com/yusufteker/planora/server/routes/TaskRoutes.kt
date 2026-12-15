@@ -23,8 +23,16 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.auth.authenticate
 import io.ktor.server.auth.jwt.JWTPrincipal
 import io.ktor.server.auth.principal
+import io.ktor.http.content.PartData
+import io.ktor.http.content.forEachPart
+import io.ktor.http.content.streamProvider
 import io.ktor.server.request.receive
+import io.ktor.server.request.receiveMultipart
 import io.ktor.server.request.receiveNullable
+import com.yusufteker.planora.server.service.CloudinaryService
+import com.yusufteker.planora.shared.api.EventPhotoResponse
+import com.yusufteker.planora.shared.api.ItemDetails
+import com.yusufteker.planora.shared.api.TaskType
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -421,6 +429,7 @@ fun Route.taskRoutes() {
                 }
 
                 var sharedRoomIdsForDeletedTask = emptyList<String>()
+                var existingPhotoUrlToDelete: String? = null
 
                 var hasPermission = false
 
@@ -449,6 +458,15 @@ fun Route.taskRoutes() {
                             .where { TaskSharedRoomsTable.taskId eq taskId }
                             .map { it[TaskSharedRoomsTable.roomId] }
 
+                        val existingDetails = TaskEntity.findById(taskId)?.specificDetails
+                        existingPhotoUrlToDelete = existingDetails?.let { raw ->
+                            try {
+                                (Json.decodeFromString<ItemDetails>(raw.replace("com.yusufteker.pulse.", "com.yusufteker.planora.")) as? ItemDetails.Event)?.photoUrl
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
+
                         TaskSharedRoomsTable.deleteWhere { TaskSharedRoomsTable.taskId eq taskId }
                         TaskParticipantsTable.deleteWhere { TaskParticipantsTable.taskId eq taskId }
                         TasksTable.deleteWhere { TasksTable.id eq taskId }
@@ -460,6 +478,12 @@ fun Route.taskRoutes() {
                     return@delete
                 }
 
+                if (!existingPhotoUrlToDelete.isNullOrBlank()) {
+                    routeScope.launch {
+                        CloudinaryService.deleteImageByUrl(existingPhotoUrlToDelete!!)
+                    }
+                }
+
                 if (sharedRoomIdsForDeletedTask.isNotEmpty()) {
                     sharedRoomIdsForDeletedTask.forEach { roomId ->
                         routeScope.launch {
@@ -469,6 +493,197 @@ fun Route.taskRoutes() {
                 }
 
                 call.respond(HttpStatusCode.OK, "Deleted successfully")
+            }
+
+            // Upload or replace the single moment photo for a shared room event
+            post("/{id}/photo") {
+                val principal = call.principal<JWTPrincipal>()
+                val userId = principal?.payload?.getClaim("userId")?.asInt()
+                val taskId = call.parameters["id"]
+
+                if (userId == null || taskId.isNullOrBlank()) {
+                    call.respond(HttpStatusCode.Unauthorized, "Unauthorized")
+                    return@post
+                }
+
+                var hasAccess = false
+                var isSharedEvent = false
+                var oldPhotoUrl: String? = null
+                var uploaderName = ""
+                var sharedRoomIds = emptyList<String>()
+
+                dbQuery {
+                    val taskEntity = TaskEntity.findById(taskId) ?: return@dbQuery
+                    sharedRoomIds = TaskSharedRoomsTable.selectAll()
+                        .where { TaskSharedRoomsTable.taskId eq taskId }
+                        .map { it[TaskSharedRoomsTable.roomId] }
+
+                    isSharedEvent = taskEntity.type == TaskType.EVENT && sharedRoomIds.isNotEmpty()
+                    if (!isSharedEvent) return@dbQuery
+
+                    val isOwner = taskEntity.creator.id.value == userId
+                    val isRoomMember = PlanRoomMembersTable.selectAll().where {
+                        (PlanRoomMembersTable.roomId inList sharedRoomIds) and
+                        (PlanRoomMembersTable.userId eq userId) and
+                        (PlanRoomMembersTable.status eq RoomMemberStatus.ACCEPTED)
+                    }.count() > 0
+
+                    hasAccess = isOwner || isRoomMember
+                    if (!hasAccess) return@dbQuery
+
+                    uploaderName = UserEntity.findById(userId)?.name ?: ""
+                    oldPhotoUrl = taskEntity.specificDetails?.let { raw ->
+                        try {
+                            (Json.decodeFromString<ItemDetails>(raw.replace("com.yusufteker.pulse.", "com.yusufteker.planora.")) as? ItemDetails.Event)?.photoUrl
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                }
+
+                if (!isSharedEvent) {
+                    call.respond(HttpStatusCode.BadRequest, "Photos can only be added to shared room events")
+                    return@post
+                }
+                if (!hasAccess) {
+                    call.respond(HttpStatusCode.Forbidden, "You must be an accepted member of this room")
+                    return@post
+                }
+
+                val multipartData = call.receiveMultipart()
+                var imageBytes: ByteArray? = null
+                multipartData.forEachPart { part ->
+                    if (part is PartData.FileItem) {
+                        imageBytes = part.streamProvider().readBytes()
+                    }
+                    part.dispose()
+                }
+
+                if (imageBytes == null) {
+                    call.respond(HttpStatusCode.BadRequest, "No image file provided")
+                    return@post
+                }
+
+                val secureUrl = try {
+                    CloudinaryService.uploadEventPhoto(imageBytes!!, taskId)
+                } catch (e: Exception) {
+                    call.respond(HttpStatusCode.InternalServerError, "Failed to upload event photo: ${e.message}")
+                    return@post
+                }
+
+                // Delete previous photo from Cloudinary if one existed (1 photo per event rule)
+                if (!oldPhotoUrl.isNullOrBlank()) {
+                    routeScope.launch {
+                        CloudinaryService.deleteImageByUrl(oldPhotoUrl!!)
+                    }
+                }
+
+                val uploadedAt = System.currentTimeMillis()
+                dbQuery {
+                    val taskEntity = TaskEntity.findById(taskId) ?: return@dbQuery
+                    val existingEventDetails = taskEntity.specificDetails?.let { raw ->
+                        try {
+                            Json.decodeFromString<ItemDetails>(raw.replace("com.yusufteker.pulse.", "com.yusufteker.planora.")) as? ItemDetails.Event
+                        } catch (_: Exception) {
+                            null
+                        }
+                    } ?: ItemDetails.Event()
+
+                    val updatedDetails: ItemDetails = existingEventDetails.copy(
+                        photoUrl = secureUrl,
+                        photoUploadedByUserId = userId,
+                        photoUploadedByName = uploaderName,
+                        photoUploadedAt = uploadedAt
+                    )
+                    taskEntity.specificDetails = Json.encodeToString(updatedDetails)
+                }
+
+                sharedRoomIds.forEach { roomId ->
+                    routeScope.launch {
+                        com.yusufteker.planora.server.service.FcmService.sendSyncTriggerToRoomMembers(roomId, excludeUserId = userId)
+                    }
+                }
+
+                call.respond(
+                    HttpStatusCode.OK,
+                    EventPhotoResponse(
+                        photoUrl = secureUrl,
+                        uploadedByUserId = userId,
+                        uploadedByName = uploaderName,
+                        uploadedAt = uploadedAt
+                    )
+                )
+            }
+
+            // Delete the moment photo for a shared room event
+            delete("/{id}/photo") {
+                val principal = call.principal<JWTPrincipal>()
+                val userId = principal?.payload?.getClaim("userId")?.asInt()
+                val taskId = call.parameters["id"]
+
+                if (userId == null || taskId.isNullOrBlank()) {
+                    call.respond(HttpStatusCode.Unauthorized, "Unauthorized")
+                    return@delete
+                }
+
+                var hasAccess = false
+                var oldPhotoUrl: String? = null
+                var sharedRoomIds = emptyList<String>()
+
+                dbQuery {
+                    val taskEntity = TaskEntity.findById(taskId) ?: return@dbQuery
+                    sharedRoomIds = TaskSharedRoomsTable.selectAll()
+                        .where { TaskSharedRoomsTable.taskId eq taskId }
+                        .map { it[TaskSharedRoomsTable.roomId] }
+
+                    val isOwner = taskEntity.creator.id.value == userId
+                    val isRoomMember = if (sharedRoomIds.isNotEmpty()) {
+                        PlanRoomMembersTable.selectAll().where {
+                            (PlanRoomMembersTable.roomId inList sharedRoomIds) and
+                            (PlanRoomMembersTable.userId eq userId) and
+                            (PlanRoomMembersTable.status eq RoomMemberStatus.ACCEPTED)
+                        }.count() > 0
+                    } else false
+
+                    hasAccess = isOwner || isRoomMember
+                    if (!hasAccess) return@dbQuery
+
+                    val existingEventDetails = taskEntity.specificDetails?.let { raw ->
+                        try {
+                            Json.decodeFromString<ItemDetails>(raw.replace("com.yusufteker.pulse.", "com.yusufteker.planora.")) as? ItemDetails.Event
+                        } catch (_: Exception) {
+                            null
+                        }
+                    } ?: return@dbQuery
+
+                    oldPhotoUrl = existingEventDetails.photoUrl
+                    val clearedDetails: ItemDetails = existingEventDetails.copy(
+                        photoUrl = null,
+                        photoUploadedByUserId = null,
+                        photoUploadedByName = null,
+                        photoUploadedAt = null
+                    )
+                    taskEntity.specificDetails = Json.encodeToString(clearedDetails)
+                }
+
+                if (!hasAccess) {
+                    call.respond(HttpStatusCode.Forbidden, "Not owner or room member")
+                    return@delete
+                }
+
+                if (!oldPhotoUrl.isNullOrBlank()) {
+                    routeScope.launch {
+                        CloudinaryService.deleteImageByUrl(oldPhotoUrl!!)
+                    }
+                }
+
+                sharedRoomIds.forEach { roomId ->
+                    routeScope.launch {
+                        com.yusufteker.planora.server.service.FcmService.sendSyncTriggerToRoomMembers(roomId, excludeUserId = userId)
+                    }
+                }
+
+                call.respond(HttpStatusCode.OK, "Event photo deleted")
             }
 
             // Join Task via DeepLink (e.g. from WhatsApp)
@@ -833,7 +1048,29 @@ private fun TaskEntity.updateFromRequest(request: CreateTaskRequest, userId: Int
     this.isAllDay = request.isAllDay
     this.aiMetadata = request.aiMetadata?.let { Json.encodeToString(it) }
     this.reminders = if (request.reminders.isNotEmpty()) Json.encodeToString(request.reminders) else null
-    this.specificDetails = request.specificDetails?.let { Json.encodeToString(it) }
+    val incomingEventDetails = request.specificDetails as? ItemDetails.Event
+    val mergedSpecificDetails = if (incomingEventDetails != null && incomingEventDetails.photoUrl == null) {
+        val existingEventDetails = this.specificDetails?.let { raw ->
+            try {
+                Json.decodeFromString<ItemDetails>(raw.replace("com.yusufteker.pulse.", "com.yusufteker.planora.")) as? ItemDetails.Event
+            } catch (_: Exception) {
+                null
+            }
+        }
+        if (existingEventDetails?.photoUrl != null) {
+            incomingEventDetails.copy(
+                photoUrl = existingEventDetails.photoUrl,
+                photoUploadedByUserId = existingEventDetails.photoUploadedByUserId,
+                photoUploadedByName = existingEventDetails.photoUploadedByName,
+                photoUploadedAt = existingEventDetails.photoUploadedAt
+            )
+        } else {
+            incomingEventDetails
+        }
+    } else {
+        request.specificDetails
+    }
+    this.specificDetails = mergedSpecificDetails?.let { Json.encodeToString<ItemDetails>(it) }
     this.tags = if (request.tags.isNotEmpty()) Json.encodeToString(request.tags) else null
     this.color = request.color
     this.parentId = request.parentId

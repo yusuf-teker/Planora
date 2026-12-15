@@ -1,5 +1,12 @@
 package com.yusufteker.planora.admin.ui
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -30,17 +37,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import com.yusufteker.planora.core.ui.components.clearFocusOnTap
 import com.yusufteker.planora.shared.api.AdminUserSummaryDto
 import com.yusufteker.planora.shared.api.TaskDto
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -226,10 +240,16 @@ fun AdminMainScreen(
             targetApp = uiState.pushTargetApp,
             title = uiState.pushTitle,
             body = uiState.pushBody,
+            imageUrl = uiState.pushImageUrl,
+            isUploadingImage = uiState.isUploadingPushImage,
             isSending = uiState.isSendingPush,
             onTargetAppChange = viewModel::onPushTargetAppChanged,
             onTitleChange = viewModel::onPushTitleChanged,
             onBodyChange = viewModel::onPushBodyChanged,
+            onImageUrlChange = viewModel::onPushImageUrlChanged,
+            onUploadImageBase64 = { base64, contentType ->
+                viewModel.uploadPushImage(base64, contentType, forBroadcast = false)
+            },
             onSend = viewModel::sendPushToUser,
             onDismiss = viewModel::closePushDialog
         )
@@ -342,48 +362,87 @@ fun AdminLoginScreen(
             modifier = Modifier.padding(top = 4.dp, bottom = 24.dp)
         )
 
-        // 1. Sunucu URL'i
+        // 1. Sunucu URL'i (Varsayılan olarak kompakt, isteğe bağlı genişletilebilir)
+        var showServerConfig by remember { mutableStateOf(false) }
+        val serverShortLabel = when {
+            uiState.serverUrl.contains("onrender.com") -> "Render (Canlı)"
+            uiState.serverUrl.contains("10.0.2.2") -> "Emülatör"
+            uiState.serverUrl.contains("localhost") -> "Localhost"
+            else -> uiState.serverUrl.removePrefix("https://").removePrefix("http://")
+        }
+
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = "1. Hedef Sunucu Adresi",
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                OutlinedTextField(
-                    value = uiState.serverUrl,
-                    onValueChange = onServerUrlChange,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .keepVisibleAboveIme(),
-                    label = { Text("API Base URL") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp)
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    SuggestionChip(
-                        onClick = { onServerUrlChange("http://10.0.2.2:8080") },
-                        label = { Text("Emülatör", fontSize = 11.sp) }
-                    )
-                    SuggestionChip(
-                        onClick = { onServerUrlChange("http://localhost:8080") },
-                        label = { Text("Localhost", fontSize = 11.sp) }
-                    )
-                    SuggestionChip(
-                        onClick = { onServerUrlChange("https://pulse-7b4z.onrender.com") },
-                        label = { Text("Render", fontSize = 11.sp) }
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            Icons.Default.CloudDone,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column {
+                            Text(
+                                text = "Sunucu: $serverShortLabel",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = { showServerConfig = !showServerConfig },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(if (showServerConfig) "Gizle" else "Değiştir", fontSize = 12.sp)
+                    }
+                }
+
+                AnimatedVisibility(visible = showServerConfig) {
+                    Column(modifier = Modifier.padding(top = 10.dp)) {
+                        OutlinedTextField(
+                            value = uiState.serverUrl,
+                            onValueChange = onServerUrlChange,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .keepVisibleAboveIme(),
+                            label = { Text("API Base URL") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp)
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            SuggestionChip(
+                                onClick = { onServerUrlChange("http://10.0.2.2:8080") },
+                                label = { Text("Emülatör", fontSize = 11.sp) }
+                            )
+                            SuggestionChip(
+                                onClick = { onServerUrlChange("http://localhost:8080") },
+                                label = { Text("Localhost", fontSize = 11.sp) }
+                            )
+                            SuggestionChip(
+                                onClick = { onServerUrlChange("https://healthtrack-38ke.onrender.com") },
+                                label = { Text("Render", fontSize = 11.sp) }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -516,6 +575,56 @@ private fun DashboardTabContent(viewModel: AdminViewModel, uiState: AdminUiState
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Hızlı İşlemler",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = { viewModel.setTab(AdminTab.BROADCAST) },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Default.Campaign, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Duyuru Gönder", fontSize = 12.sp)
+                    }
+                    FilledTonalButton(
+                        onClick = { viewModel.setTab(AdminTab.USERS) },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Default.People, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Kullanıcılar", fontSize = 12.sp)
+                    }
+                    FilledTonalButton(
+                        onClick = { viewModel.setTab(AdminTab.APPS) },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Uygulamalar", fontSize = 12.sp)
+                    }
+                    FilledTonalButton(
+                        onClick = { viewModel.setTab(AdminTab.NEON) },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Neon SQL", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -764,6 +873,15 @@ private fun MetricCard(
 
 @Composable
 private fun UsersTabContent(viewModel: AdminViewModel, uiState: AdminUiState) {
+    val filteredUsers = remember(uiState.usersList, uiState.userFilter) {
+        when (uiState.userFilter) {
+            UserQuickFilter.ALL -> uiState.usersList
+            UserQuickFilter.PRO -> uiState.usersList.filter { it.isPremium }
+            UserQuickFilter.HAS_DEVICES -> uiState.usersList.filter { it.fcmDeviceCount > 0 }
+            UserQuickFilter.ADMIN -> uiState.usersList.filter { it.role == "ADMIN" || it.role == "NOTIFIER" }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -775,29 +893,53 @@ private fun UsersTabContent(viewModel: AdminViewModel, uiState: AdminUiState) {
             modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("Kullanıcı adı, isim veya e-posta ara...") },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            trailingIcon = {
+                if (uiState.searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
+                        Icon(Icons.Default.Clear, contentDescription = "Temizle", modifier = Modifier.size(18.dp))
+                    }
+                }
+            },
             singleLine = true,
             shape = RoundedCornerShape(12.dp)
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val filters = listOf(
+                UserQuickFilter.ALL to "Tümü (${uiState.usersList.size})",
+                UserQuickFilter.PRO to "PRO (${uiState.usersList.count { it.isPremium }})",
+                UserQuickFilter.HAS_DEVICES to "Cihazlı (${uiState.usersList.count { it.fcmDeviceCount > 0 }})",
+                UserQuickFilter.ADMIN to "Admin/Yetkili"
+            )
+            filters.forEach { (filter, label) ->
+                FilterChip(
+                    selected = uiState.userFilter == filter,
+                    onClick = { viewModel.onUserFilterChanged(filter) },
+                    label = { Text(label, fontSize = 12.sp) }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
 
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            items(uiState.usersList, key = { it.id }) { user ->
+            items(filteredUsers, key = { it.id }) { user ->
                 val userStreak = uiState.streaksList.firstOrNull { it.userId == user.id }
                 UserCard(
                     user = user,
                     streakDays = userStreak?.currentStreakDays,
                     onClick = { viewModel.openUserDetail(user) },
-                    onViewTasks = { viewModel.selectUser(user) },
-                    onToggleRole = { viewModel.toggleRole(user) },
-                    onTogglePremium = {
-                        viewModel.setPremium(user, isPremium = !user.isPremium, days = if (!user.isPremium) 30 else null)
-                    },
-                    onSendPush = { viewModel.openPushDialog(user) },
-                    onDeleteUser = { viewModel.openDeleteDialog(user) }
+                    onSendPush = { viewModel.openPushDialog(user) }
                 )
             }
         }
@@ -809,17 +951,13 @@ private fun UserCard(
     user: AdminUserSummaryDto,
     streakDays: Int? = null,
     onClick: () -> Unit = {},
-    onViewTasks: () -> Unit,
-    onToggleRole: () -> Unit,
-    onTogglePremium: () -> Unit,
-    onSendPush: () -> Unit,
-    onDeleteUser: () -> Unit
+    onSendPush: () -> Unit
 ) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -903,85 +1041,54 @@ private fun UserCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // İstatistik satırı
+            // İstatistik ve Hızlı Eylem Satırı
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (streakDays != null) {
-                    Text(
-                        text = "🔥 ${streakDays}g",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFFB923C)
-                    )
-                }
-                Text("Görev: ${user.taskCount}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Oda: ${user.roomCount}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    text = if (user.planoraFcmDeviceCount > 0 || user.healthTrackFcmDeviceCount > 0) {
-                        "Cihaz: ${user.fcmDeviceCount} (P:${user.planoraFcmDeviceCount} H:${user.healthTrackFcmDeviceCount})"
-                    } else {
-                        "Cihaz: ${user.fcmDeviceCount}"
-                    },
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), thickness = 0.5.dp)
-
-            // Aksiyon Butonları
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onViewTasks,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text("Görevler", fontSize = 11.sp)
-                }
-
-                OutlinedButton(
-                    onClick = onToggleRole,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
-                ) {
-                    val nextRoleLabel = when (user.role) {
-                        "USER" -> "NOTIFIER Yap"
-                        "NOTIFIER" -> "ADMIN Yap"
-                        else -> "USER Yap"
+                    if (streakDays != null) {
+                        Text(
+                            text = "🔥 ${streakDays}g",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFFB923C)
+                        )
                     }
-                    Text(nextRoleLabel, fontSize = 11.sp)
-                }
-
-                OutlinedButton(
-                    onClick = onTogglePremium,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
-                ) {
-                    Text(if (user.isPremium) "PRO Al" else "PRO Ver", fontSize = 11.sp)
-                }
-
-                FilledTonalIconButton(
-                    onClick = onSendPush,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Bildirim Gönder", modifier = Modifier.size(16.dp))
-                }
-
-                FilledTonalIconButton(
-                    onClick = onDeleteUser,
-                    modifier = Modifier.size(36.dp),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                    Text("📋 ${user.taskCount}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = if (user.planoraFcmDeviceCount > 0 || user.healthTrackFcmDeviceCount > 0) {
+                            "📱 P:${user.planoraFcmDeviceCount} H:${user.healthTrackFcmDeviceCount}"
+                        } else {
+                            "📱 ${user.fcmDeviceCount}"
+                        },
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                ) {
-                    Icon(Icons.Default.DeleteOutline, contentDescription = "Kullanıcıyı Sil", modifier = Modifier.size(16.dp))
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilledTonalButton(
+                        onClick = onSendPush,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Bildirim", fontSize = 11.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onClick,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Text("Yönet", fontSize = 11.sp)
+                    }
                 }
             }
         }
@@ -1090,6 +1197,7 @@ private fun MobileNotificationPreviewCard(
     title: String,
     body: String,
     targetApp: String = "PLANORA",
+    imageUrl: String? = null,
     recipientBadgeText: String? = null
 ) {
     var isExpanded by remember { mutableStateOf(false) }
@@ -1236,24 +1344,60 @@ private fun MobileNotificationPreviewCard(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    Text(
-                        text = displayTitle,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        maxLines = if (isExpanded) 2 else 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = if (isPlaceholder) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onSurface
-                    )
+                    val cleanImageUrl = imageUrl?.trim()?.takeIf { it.isNotBlank() }
 
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = displayTitle,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                maxLines = if (isExpanded) 2 else 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = if (isPlaceholder) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onSurface
+                            )
 
-                    Text(
-                        text = displayBody,
-                        fontSize = 13.sp,
-                        maxLines = if (isExpanded) 6 else 2,
-                        overflow = TextOverflow.Ellipsis,
-                        color = if (isPlaceholder) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                            Spacer(modifier = Modifier.height(3.dp))
+
+                            Text(
+                                text = displayBody,
+                                fontSize = 13.sp,
+                                maxLines = if (isExpanded) 6 else 2,
+                                overflow = TextOverflow.Ellipsis,
+                                color = if (isPlaceholder) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        if (!isExpanded && cleanImageUrl != null) {
+                            AsyncImage(
+                                model = cleanImageUrl,
+                                contentDescription = "Bildirim görseli",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                            )
+                        }
+                    }
+
+                    if (isExpanded && cleanImageUrl != null) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        AsyncImage(
+                            model = cleanImageUrl,
+                            contentDescription = "Bildirim görseli",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(140.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                        )
+                    }
                 }
             }
 
@@ -1316,6 +1460,145 @@ private fun QuickTemplatesBar(
 }
 
 @Composable
+private fun PushImagePickerSection(
+    imageUrl: String,
+    isUploading: Boolean,
+    onImageUrlChange: (String) -> Unit,
+    onPickImageBase64: (base64: String, contentType: String) -> Unit,
+    onClearImage: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val base64 = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        BitmapFactory.decodeStream(stream)
+                    }?.let { original ->
+                        val maxDim = 1024
+                        val ratio = minOf(
+                            maxDim.toFloat() / original.width.coerceAtLeast(1),
+                            maxDim.toFloat() / original.height.coerceAtLeast(1),
+                            1f
+                        )
+                        val targetW = (original.width * ratio).toInt().coerceAtLeast(1)
+                        val targetH = (original.height * ratio).toInt().coerceAtLeast(1)
+                        val scaled = if (ratio < 1f) {
+                            Bitmap.createScaledBitmap(original, targetW, targetH, true)
+                        } else {
+                            original
+                        }
+                        ByteArrayOutputStream().use { out ->
+                            scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                            out.toByteArray()
+                        }
+                    } ?: return@runCatching null
+                    Base64.encodeToString(bytes, Base64.NO_WRAP)
+                }.getOrNull()
+            }
+            if (!base64.isNullOrBlank()) {
+                onPickImageBase64(base64, "image/jpeg")
+            }
+        }
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Görsel Ekle (Opsiyonel)",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FilledTonalButton(
+                    onClick = {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    enabled = !isUploading,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.height(34.dp)
+                ) {
+                    if (isUploading) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Yükleniyor...", fontSize = 11.sp)
+                    } else {
+                        Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Galeriden Seç", fontSize = 11.sp)
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = imageUrl,
+                onValueChange = onImageUrlChange,
+                label = { Text("veya Görsel URL'si Yapıştır", fontSize = 12.sp) },
+                placeholder = { Text("https://...", fontSize = 12.sp) },
+                singleLine = true,
+                trailingIcon = {
+                    if (imageUrl.isNotEmpty()) {
+                        IconButton(onClick = onClearImage) {
+                            Icon(Icons.Default.Clear, contentDescription = "Görseli Kaldır", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .keepVisibleAboveIme(),
+                shape = RoundedCornerShape(10.dp)
+            )
+
+            if (imageUrl.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(110.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                ) {
+                    AsyncImage(
+                        model = imageUrl.trim(),
+                        contentDescription = "Seçili görsel",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    FilledTonalIconButton(
+                        onClick = onClearImage,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .size(28.dp)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Görseli Kaldır", modifier = Modifier.size(15.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun BroadcastTabContent(viewModel: AdminViewModel, uiState: AdminUiState) {
     var showConfirmDialog by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
@@ -1362,6 +1645,7 @@ private fun BroadcastTabContent(viewModel: AdminViewModel, uiState: AdminUiState
             title = uiState.broadcastTitle,
             body = uiState.broadcastBody,
             targetApp = selectedApp,
+            imageUrl = uiState.broadcastImageUrl,
             recipientBadgeText = if (fcmDevicesCount != null) "$fcmDevicesCount Aktif Cihaz" else targetAppLabel
         )
 
@@ -1371,6 +1655,16 @@ private fun BroadcastTabContent(viewModel: AdminViewModel, uiState: AdminUiState
                 viewModel.onBroadcastTitleChanged(t)
                 viewModel.onBroadcastBodyChanged(b)
             }
+        )
+
+        PushImagePickerSection(
+            imageUrl = uiState.broadcastImageUrl,
+            isUploading = uiState.isUploadingBroadcastImage,
+            onImageUrlChange = viewModel::onBroadcastImageUrlChanged,
+            onPickImageBase64 = { base64, contentType ->
+                viewModel.uploadPushImage(base64, contentType, forBroadcast = true)
+            },
+            onClearImage = { viewModel.onBroadcastImageUrlChanged("") }
         )
 
         OutlinedTextField(
@@ -1454,6 +1748,7 @@ private fun BroadcastTabContent(viewModel: AdminViewModel, uiState: AdminUiState
                         title = uiState.broadcastTitle,
                         body = uiState.broadcastBody,
                         targetApp = selectedApp,
+                        imageUrl = uiState.broadcastImageUrl,
                         recipientBadgeText = if (fcmDevicesCount != null) "$fcmDevicesCount Cihaz" else targetAppLabel
                     )
                 }
@@ -1532,10 +1827,14 @@ private fun SendPushDialog(
     targetApp: String,
     title: String,
     body: String,
+    imageUrl: String,
+    isUploadingImage: Boolean,
     isSending: Boolean,
     onTargetAppChange: (String) -> Unit,
     onTitleChange: (String) -> Unit,
     onBodyChange: (String) -> Unit,
+    onImageUrlChange: (String) -> Unit,
+    onUploadImageBase64: (base64: String, contentType: String) -> Unit,
     onSend: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1586,6 +1885,7 @@ private fun SendPushDialog(
                     title = title,
                     body = body,
                     targetApp = targetApp,
+                    imageUrl = imageUrl,
                     recipientBadgeText = "@${user.username}"
                 )
 
@@ -1594,6 +1894,14 @@ private fun SendPushDialog(
                         onTitleChange(t)
                         onBodyChange(b)
                     }
+                )
+
+                PushImagePickerSection(
+                    imageUrl = imageUrl,
+                    isUploading = isUploadingImage,
+                    onImageUrlChange = onImageUrlChange,
+                    onPickImageBase64 = onUploadImageBase64,
+                    onClearImage = { onImageUrlChange("") }
                 )
 
                 OutlinedTextField(

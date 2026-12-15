@@ -45,6 +45,27 @@ interface PlanRepository {
     suspend fun leaveRoom(roomId: String): Result<Unit>
     suspend fun removeMemberFromRoom(roomId: String, targetUserId: Int): Result<Unit>
     suspend fun uploadRoomImage(roomId: String, imageBytes: ByteArray): Result<String>
+
+    /**
+     * Uploads or replaces the single moment photo for a shared room event, updating the local
+     * SQLDelight cache upon success.
+     *
+     * @param taskId Unique identifier of the shared event.
+     * @param imageBytes Raw image bytes to upload.
+     * @return [Result] containing the [com.yusufteker.planora.shared.api.EventPhotoResponse] on success.
+     */
+    suspend fun uploadEventPhoto(
+        taskId: String,
+        imageBytes: ByteArray
+    ): Result<com.yusufteker.planora.shared.api.EventPhotoResponse>
+
+    /**
+     * Deletes the moment photo for a shared room event from both the server and local SQLDelight cache.
+     *
+     * @param taskId Unique identifier of the shared event.
+     * @return [Result] indicating success or failure.
+     */
+    suspend fun deleteEventPhoto(taskId: String): Result<Unit>
     
     fun observeAllPlanRooms(): Flow<List<PlanRoomDto>>
 

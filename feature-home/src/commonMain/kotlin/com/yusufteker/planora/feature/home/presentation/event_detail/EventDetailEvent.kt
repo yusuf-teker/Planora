@@ -16,5 +16,7 @@ sealed interface EventDetailEvent {
     data object OnCopyClick : EventDetailEvent
     data class OnQuickDuplicate(val targetDateMs: Long) : EventDetailEvent
     data class OnToggleSubTask(val subTaskId: String) : EventDetailEvent
+    data class OnEventPhotoSelected(val imageBytes: ByteArray) : EventDetailEvent
+    data object OnDeleteEventPhoto : EventDetailEvent
 }
 

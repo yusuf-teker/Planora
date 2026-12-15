@@ -122,6 +122,38 @@ class PlanApi(private val httpClient: HttpClient) {
         }.body()
     }
 
+    /**
+     * Uploads or replaces the single moment photo for a shared room event.
+     *
+     * @param taskId The unique identifier of the event.
+     * @param imageBytes Raw JPEG image bytes to upload.
+     * @return [com.yusufteker.planora.shared.api.EventPhotoResponse] containing the uploaded photo metadata.
+     */
+    suspend fun uploadEventPhoto(
+        taskId: String,
+        imageBytes: ByteArray
+    ): com.yusufteker.planora.shared.api.EventPhotoResponse {
+        return httpClient.post("tasks/$taskId/photo") {
+            setBody(MultiPartFormDataContent(
+                formData {
+                    append("image", imageBytes, Headers.build {
+                        append(HttpHeaders.ContentType, "image/jpeg")
+                        append(HttpHeaders.ContentDisposition, "filename=\"event_photo.jpg\"")
+                    })
+                }
+            ))
+        }.body()
+    }
+
+    /**
+     * Deletes the moment photo associated with a shared room event.
+     *
+     * @param taskId The unique identifier of the event.
+     */
+    suspend fun deleteEventPhoto(taskId: String) {
+        httpClient.delete("tasks/$taskId/photo")
+    }
+
     suspend fun getMyPendingInvitations(): List<PlanRoomDto> {
         return httpClient.get("rooms/invitations").body()
     }

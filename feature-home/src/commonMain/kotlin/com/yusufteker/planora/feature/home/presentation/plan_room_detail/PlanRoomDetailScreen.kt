@@ -59,8 +59,10 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.foundation.lazy.LazyRow
 import com.yusufteker.planora.feature.home.presentation.plan_room_detail.components.FeedTimelineComponent
+import com.yusufteker.planora.feature.home.presentation.plan_room_detail.components.RoomPhotoTimelineComponent
 import com.yusufteker.planora.feature.home.presentation.plan_room_detail.components.RoomTodosComponent
 import com.yusufteker.planora.feature.home.presentation.plan_room_detail.components.CalendarComponent
+import androidx.compose.ui.text.style.TextOverflow
 import com.yusufteker.planora.core.ui.components.AvatarImage
 
 import androidx.compose.material.icons.filled.Share
@@ -280,7 +282,7 @@ fun PlanRoomDetailScreen(
                 ) {
 
                     
-                    // --- TAB BAR (FEED / TODOS / CALENDAR) ---
+                    // --- TAB BAR (FEED / TODOS / CALENDAR / PHOTOS) ---
                     SecondaryTabRow(
                         selectedTabIndex = state.selectedTab.ordinal,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
@@ -288,17 +290,22 @@ fun PlanRoomDetailScreen(
                         Tab(
                             selected = state.selectedTab == RoomDetailTab.FEED,
                             onClick = { viewModel.onEvent(PlanRoomDetailEvent.OnTabSelected(RoomDetailTab.FEED)) },
-                            text = { Text(stringResource(Res.string.tab_feed)) }
+                            text = { Text(stringResource(Res.string.tab_feed), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         )
                         Tab(
                             selected = state.selectedTab == RoomDetailTab.TODOS,
                             onClick = { viewModel.onEvent(PlanRoomDetailEvent.OnTabSelected(RoomDetailTab.TODOS)) },
-                            text = { Text(stringResource(Res.string.tab_todos)) }
+                            text = { Text(stringResource(Res.string.tab_todos), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         )
                         Tab(
                             selected = state.selectedTab == RoomDetailTab.CALENDAR,
                             onClick = { viewModel.onEvent(PlanRoomDetailEvent.OnTabSelected(RoomDetailTab.CALENDAR)) },
-                            text = { Text(stringResource(Res.string.tab_calendar)) }
+                            text = { Text(stringResource(Res.string.tab_calendar), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        )
+                        Tab(
+                            selected = state.selectedTab == RoomDetailTab.PHOTOS,
+                            onClick = { viewModel.onEvent(PlanRoomDetailEvent.OnTabSelected(RoomDetailTab.PHOTOS)) },
+                            text = { Text(stringResource(Res.string.tab_photos), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         )
                     }
                     
@@ -383,7 +390,7 @@ fun PlanRoomDetailScreen(
                                         }
                                     }
                                 }
-                                if (state.selectedTab != RoomDetailTab.TODOS) {
+                                if (state.selectedTab != RoomDetailTab.TODOS && state.selectedTab != RoomDetailTab.PHOTOS) {
                                     item(key = "filter_all") {
                                         RoomFilterChip(
                                             filter = RoomTaskFilter.ALL,
@@ -551,6 +558,26 @@ fun PlanRoomDetailScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                    RoomDetailTab.PHOTOS -> {
+                        val photoSearchAndMemberTasks = remember(state.roomTasks, state.taskSearchQuery, state.selectedMemberUserIdsFilter) {
+                            state.roomTasks.filter { task ->
+                                val matchesQuery = state.taskSearchQuery.isBlank() ||
+                                    task.title.contains(state.taskSearchQuery, ignoreCase = true) ||
+                                    (task.description?.contains(state.taskSearchQuery, ignoreCase = true) == true)
+                                val matchesMember = state.selectedMemberUserIdsFilter.isEmpty() ||
+                                    state.selectedMemberUserIdsFilter.contains(task.creatorId) ||
+                                    task.participants.any { state.selectedMemberUserIdsFilter.contains(it.userId) }
+                                matchesQuery && matchesMember
+                            }
+                        }
+                        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                            RoomPhotoTimelineComponent(
+                                tasks = photoSearchAndMemberTasks,
+                                memberProfiles = state.memberProfiles,
+                                onEventClick = { task -> viewModel.onEvent(PlanRoomDetailEvent.OnTaskClick(task)) }
+                            )
                         }
                     }
                 }

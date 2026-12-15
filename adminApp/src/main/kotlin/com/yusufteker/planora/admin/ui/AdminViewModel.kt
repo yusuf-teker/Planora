@@ -1,5 +1,6 @@
 package com.yusufteker.planora.admin.ui
 
+import android.content.SharedPreferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yusufteker.planora.admin.data.AdminAdjustStreakRequest
@@ -28,6 +29,13 @@ enum class AdminLoginMode {
     CREDENTIALS
 }
 
+enum class UserQuickFilter {
+    ALL,
+    PRO,
+    HAS_DEVICES,
+    ADMIN
+}
+
 data class AdminUiState(
     val isAuthenticated: Boolean = false,
     val currentTab: AdminTab = AdminTab.DASHBOARD,
@@ -47,6 +55,7 @@ data class AdminUiState(
 
     // Users
     val searchQuery: String = "",
+    val userFilter: UserQuickFilter = UserQuickFilter.ALL,
     val usersList: List<AdminUserSummaryDto> = emptyList(),
     val selectedUser: AdminUserSummaryDto? = null,
 
@@ -59,12 +68,16 @@ data class AdminUiState(
     val pushTargetApp: String = "PLANORA",
     val pushTitle: String = "",
     val pushBody: String = "",
+    val pushImageUrl: String = "",
+    val isUploadingPushImage: Boolean = false,
     val isSendingPush: Boolean = false,
 
     // Broadcast
     val broadcastTargetApp: String = "PLANORA",
     val broadcastTitle: String = "",
     val broadcastBody: String = "",
+    val broadcastImageUrl: String = "",
+    val isUploadingBroadcastImage: Boolean = false,
     val isSendingBroadcast: Boolean = false,
 
     // Delete dialog
@@ -111,6 +124,80 @@ class AdminViewModel(
     private val _uiState = MutableStateFlow(AdminUiState())
     val uiState: StateFlow<AdminUiState> = _uiState.asStateFlow()
 
+    private var prefs: SharedPreferences? = null
+    private var sessionInitialized = false
+
+    fun initSession(sharedPreferences: SharedPreferences) {
+        prefs = sharedPreferences
+        if (sessionInitialized) return
+        sessionInitialized = true
+
+        val savedUrl = sharedPreferences.getString("server_url", null)?.takeIf { it.isNotBlank() }
+            ?: "https://healthtrack-38ke.onrender.com"
+        val savedIdentifier = sharedPreferences.getString("login_identifier", "") ?: ""
+        val savedModeName = sharedPreferences.getString("login_mode", AdminLoginMode.CREDENTIALS.name)
+        val savedMode = runCatching { AdminLoginMode.valueOf(savedModeName ?: "") }.getOrDefault(AdminLoginMode.CREDENTIALS)
+        val savedToken = sharedPreferences.getString("admin_token", null)?.takeIf { it.isNotBlank() }
+        val savedSecret = sharedPreferences.getString("admin_secret", "") ?: ""
+
+        apiClient.baseUrl = savedUrl
+        apiClient.adminToken = savedToken
+        apiClient.adminSecretKey = savedSecret
+
+        _uiState.update {
+            it.copy(
+                serverUrl = savedUrl,
+                loginIdentifierInput = savedIdentifier,
+                loginMode = savedMode,
+                adminSecretInput = savedSecret
+            )
+        }
+
+        if (savedToken != null || savedSecret.isNotBlank()) {
+            viewModelScope.launch {
+                _uiState.update { it.copy(isLoading = true) }
+                apiClient.getStats()
+                    .onSuccess { stats ->
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                isAuthenticated = true,
+                                stats = stats
+                            )
+                        }
+                        searchUsers()
+                        loadStreaks()
+                        loadNeonPresets()
+                    }
+                    .onFailure {
+                        apiClient.adminToken = null
+                        apiClient.adminSecretKey = ""
+                        clearSessionAuth()
+                        _uiState.update { it.copy(isLoading = false) }
+                    }
+            }
+        }
+    }
+
+    private fun saveSessionAuth() {
+        prefs?.edit()?.apply {
+            putString("server_url", apiClient.baseUrl)
+            putString("login_identifier", _uiState.value.loginIdentifierInput.trim())
+            putString("login_mode", _uiState.value.loginMode.name)
+            putString("admin_token", apiClient.adminToken ?: "")
+            putString("admin_secret", apiClient.adminSecretKey)
+            apply()
+        }
+    }
+
+    private fun clearSessionAuth() {
+        prefs?.edit()?.apply {
+            remove("admin_token")
+            remove("admin_secret")
+            apply()
+        }
+    }
+
     fun onServerUrlChange(url: String) = _uiState.update { it.copy(serverUrl = url) }
     fun onAdminSecretChange(secret: String) = _uiState.update { it.copy(adminSecretInput = secret) }
     fun onLoginIdentifierChange(v: String) = _uiState.update { it.copy(loginIdentifierInput = v) }
@@ -133,6 +220,7 @@ class AdminViewModel(
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val result = apiClient.getStats()
             result.onSuccess { stats ->
+                saveSessionAuth()
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -181,6 +269,7 @@ class AdminViewModel(
                     return@launch
                 }
 
+                saveSessionAuth()
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -202,6 +291,8 @@ class AdminViewModel(
 
     fun logout() {
         apiClient.adminToken = null
+        apiClient.adminSecretKey = ""
+        clearSessionAuth()
         _uiState.update {
             it.copy(
                 isAuthenticated = false,
@@ -430,6 +521,10 @@ class AdminViewModel(
         searchUsers(query)
     }
 
+    fun onUserFilterChanged(filter: UserQuickFilter) {
+        _uiState.update { it.copy(userFilter = filter) }
+    }
+
     fun searchUsers(query: String? = _uiState.value.searchQuery) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
@@ -519,24 +614,27 @@ class AdminViewModel(
                 pushDialogUser = user,
                 pushTargetApp = defaultTarget,
                 pushTitle = "",
-                pushBody = ""
+                pushBody = "",
+                pushImageUrl = ""
             )
         }
     }
 
     fun closePushDialog() {
-        _uiState.update { it.copy(pushDialogUser = null, pushTitle = "", pushBody = "") }
+        _uiState.update { it.copy(pushDialogUser = null, pushTitle = "", pushBody = "", pushImageUrl = "") }
     }
 
     fun onPushTargetAppChanged(targetApp: String) = _uiState.update { it.copy(pushTargetApp = targetApp) }
     fun onPushTitleChanged(v: String) = _uiState.update { it.copy(pushTitle = v) }
     fun onPushBodyChanged(v: String) = _uiState.update { it.copy(pushBody = v) }
+    fun onPushImageUrlChanged(v: String) = _uiState.update { it.copy(pushImageUrl = v) }
 
     fun sendPushToUser() {
         val user = _uiState.value.pushDialogUser ?: return
         val targetApp = _uiState.value.pushTargetApp
         val title = _uiState.value.pushTitle.trim()
         val body = _uiState.value.pushBody.trim()
+        val imageUrl = _uiState.value.pushImageUrl.trim().ifBlank { null }
         if (title.isBlank() || body.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Başlık ve mesaj zorunludur.") }
             return
@@ -544,12 +642,13 @@ class AdminViewModel(
 
         viewModelScope.launch {
             _uiState.update { it.copy(isSendingPush = true) }
-            val result = apiClient.sendPushToUser(user.id, title, body, targetApp = targetApp)
+            val result = apiClient.sendPushToUser(user.id, title, body, targetApp = targetApp, imageUrl = imageUrl)
             result.onSuccess { res ->
                 _uiState.update {
                     it.copy(
                         isSendingPush = false,
                         pushDialogUser = null,
+                        pushImageUrl = "",
                         successMessage = res.message
                     )
                 }
@@ -562,11 +661,49 @@ class AdminViewModel(
     fun onBroadcastTargetAppChanged(targetApp: String) = _uiState.update { it.copy(broadcastTargetApp = targetApp) }
     fun onBroadcastTitleChanged(v: String) = _uiState.update { it.copy(broadcastTitle = v) }
     fun onBroadcastBodyChanged(v: String) = _uiState.update { it.copy(broadcastBody = v) }
+    fun onBroadcastImageUrlChanged(v: String) = _uiState.update { it.copy(broadcastImageUrl = v) }
+
+    fun uploadPushImage(imageBase64: String, contentType: String = "image/jpeg", forBroadcast: Boolean) {
+        viewModelScope.launch {
+            _uiState.update {
+                if (forBroadcast) it.copy(isUploadingBroadcastImage = true, errorMessage = null)
+                else it.copy(isUploadingPushImage = true, errorMessage = null)
+            }
+            apiClient.uploadPushImage(imageBase64, contentType)
+                .onSuccess { res ->
+                    _uiState.update {
+                        if (forBroadcast) {
+                            it.copy(
+                                isUploadingBroadcastImage = false,
+                                broadcastImageUrl = res.imageUrl,
+                                successMessage = "Görsel yüklendi!"
+                            )
+                        } else {
+                            it.copy(
+                                isUploadingPushImage = false,
+                                pushImageUrl = res.imageUrl,
+                                successMessage = "Görsel yüklendi!"
+                            )
+                        }
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        if (forBroadcast) {
+                            it.copy(isUploadingBroadcastImage = false, errorMessage = err.message ?: "Görsel yüklenemedi")
+                        } else {
+                            it.copy(isUploadingPushImage = false, errorMessage = err.message ?: "Görsel yüklenemedi")
+                        }
+                    }
+                }
+        }
+    }
 
     fun sendBroadcast() {
         val targetApp = _uiState.value.broadcastTargetApp
         val title = _uiState.value.broadcastTitle.trim()
         val body = _uiState.value.broadcastBody.trim()
+        val imageUrl = _uiState.value.broadcastImageUrl.trim().ifBlank { null }
         if (title.isBlank() || body.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Duyuru başlığı ve metni zorunludur.") }
             return
@@ -574,13 +711,14 @@ class AdminViewModel(
 
         viewModelScope.launch {
             _uiState.update { it.copy(isSendingBroadcast = true) }
-            val result = apiClient.sendBroadcastPush(title, body, targetApp = targetApp)
+            val result = apiClient.sendBroadcastPush(title, body, targetApp = targetApp, imageUrl = imageUrl)
             result.onSuccess { res ->
                 _uiState.update {
                     it.copy(
                         isSendingBroadcast = false,
                         broadcastTitle = "",
                         broadcastBody = "",
+                        broadcastImageUrl = "",
                         successMessage = res.message
                     )
                 }

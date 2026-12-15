@@ -65,6 +65,30 @@ object CloudinaryService {
     }
 
     /**
+     * Uploads a moment photo byte array to Cloudinary for a shared Room Event and returns the secure URL.
+     *
+     * @param imageBytes Raw JPEG/PNG image bytes to upload.
+     * @param taskId The unique identifier of the event.
+     * @return The Cloudinary HTTPS secure URL for the uploaded photo.
+     */
+    suspend fun uploadEventPhoto(imageBytes: ByteArray, taskId: String): String {
+        return withContext(Dispatchers.IO) {
+            val publicId = "planora_event_${taskId}_${UUID.randomUUID()}"
+            val uploadResult = cloudinary.uploader().upload(
+                imageBytes,
+                ObjectUtils.asMap(
+                    "public_id", publicId,
+                    "folder", "event_photos",
+                    "overwrite", true,
+                    "resource_type", "image"
+                )
+            )
+            val secureUrl = uploadResult["secure_url"] as? String
+            secureUrl ?: throw Exception("Cloudinary did not return a secure_url")
+        }
+    }
+
+    /**
      * Extracts public_id from secure URL and deletes it from Cloudinary.
      */
     suspend fun deleteImageByUrl(url: String) {

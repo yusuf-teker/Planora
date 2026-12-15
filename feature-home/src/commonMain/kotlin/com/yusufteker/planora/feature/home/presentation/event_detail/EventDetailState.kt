@@ -23,5 +23,10 @@ data class EventDetailState(
     val subItems: List<TaskDto> = emptyList(),
     val isLoading: Boolean = false,
     val error: String? = null,
-    val event: TaskDto? = null
+    val event: TaskDto? = null,
+    val photoUrl: String? = null,
+    val photoUploadedByName: String? = null,
+    val photoUploadedAt: Long? = null,
+    val isUploadingPhoto: Boolean = false,
+    val isDeletingPhoto: Boolean = false
 )

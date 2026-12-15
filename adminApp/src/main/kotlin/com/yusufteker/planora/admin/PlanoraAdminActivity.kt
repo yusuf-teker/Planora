@@ -23,6 +23,7 @@ class PlanoraAdminActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        viewModel.initSession(getSharedPreferences("planora_admin_prefs", MODE_PRIVATE))
         setContent {
             PlanoraAdminTheme {
                 Surface(

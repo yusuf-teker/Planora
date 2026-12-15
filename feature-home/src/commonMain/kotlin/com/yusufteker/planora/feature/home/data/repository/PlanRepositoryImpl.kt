@@ -216,13 +216,44 @@ class PlanRepositoryImpl(
             }
             val currentUserId = existingTask?.creatorId ?: 0L
 
+            // Preserve existing event moment photo metadata when editing other event fields
+            val incomingEventDetails = requestToSave.specificDetails as? com.yusufteker.planora.shared.api.ItemDetails.Event
+            val existingSpecificDetailsRaw = existingTask?.specificDetails
+            val finalRequestToSave = if (
+                incomingEventDetails != null &&
+                incomingEventDetails.photoUrl == null &&
+                existingSpecificDetailsRaw != null
+            ) {
+                val existingEventDetails = try {
+                    json.decodeFromString<com.yusufteker.planora.shared.api.ItemDetails>(
+                        existingSpecificDetailsRaw.replace("com.yusufteker.pulse.", "com.yusufteker.planora.")
+                    ) as? com.yusufteker.planora.shared.api.ItemDetails.Event
+                } catch (_: Exception) {
+                    null
+                }
+                if (existingEventDetails?.photoUrl != null) {
+                    requestToSave.copy(
+                        specificDetails = incomingEventDetails.copy(
+                            photoUrl = existingEventDetails.photoUrl,
+                            photoUploadedByUserId = existingEventDetails.photoUploadedByUserId,
+                            photoUploadedByName = existingEventDetails.photoUploadedByName,
+                            photoUploadedAt = existingEventDetails.photoUploadedAt
+                        )
+                    )
+                } else {
+                    requestToSave
+                }
+            } else {
+                requestToSave
+            }
+
             // Görevi ve oda bağlantısını atomic transaction içinde güncelle
             database.planoraDatabaseQueries.transaction {
                 database.planoraDatabaseQueries.insertTaskFromRequest(
-                    id = actualTaskId, creatorId = currentUserId, request = requestToSave, isSynced = 0L
+                    id = actualTaskId, creatorId = currentUserId, request = finalRequestToSave, isSynced = 0L
                 )
                 database.planoraDatabaseQueries.deleteTaskSharedRoomsForTask(actualTaskId)
-                requestToSave.sharedRoomIds.forEach { roomId ->
+                finalRequestToSave.sharedRoomIds.forEach { roomId ->
                     database.planoraDatabaseQueries.insertTaskSharedRoom(taskId = actualTaskId, roomId = roomId)
                 }
             }
@@ -1050,6 +1081,78 @@ class PlanRepositoryImpl(
             database.planoraDatabaseQueries.updatePlanRoomImage(imageUrl = secureUrl, id = roomId)
             Result.success(secureUrl)
         } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun uploadEventPhoto(
+        taskId: String,
+        imageBytes: ByteArray
+    ): Result<com.yusufteker.planora.shared.api.EventPhotoResponse> {
+        return try {
+            val actualTaskId = getActualTaskId(taskId)
+            val response = planApi.uploadEventPhoto(actualTaskId, imageBytes)
+
+            val existingTask = database.planoraDatabaseQueries.getTaskById(actualTaskId).executeAsOneOrNull()
+            val existingEventDetails = existingTask?.specificDetails?.let { raw ->
+                try {
+                    json.decodeFromString<com.yusufteker.planora.shared.api.ItemDetails>(
+                        raw.replace("com.yusufteker.pulse.", "com.yusufteker.planora.")
+                    ) as? com.yusufteker.planora.shared.api.ItemDetails.Event
+                } catch (_: Exception) {
+                    null
+                }
+            } ?: com.yusufteker.planora.shared.api.ItemDetails.Event()
+
+            val updatedDetails: com.yusufteker.planora.shared.api.ItemDetails = existingEventDetails.copy(
+                photoUrl = response.photoUrl,
+                photoUploadedByUserId = response.uploadedByUserId,
+                photoUploadedByName = response.uploadedByName,
+                photoUploadedAt = response.uploadedAt
+            )
+            database.planoraDatabaseQueries.updateTaskSpecificDetails(
+                specificDetails = json.encodeToString(updatedDetails),
+                id = actualTaskId
+            )
+            notifyDataChanged()
+            Result.success(response)
+        } catch (e: Exception) {
+            Napier.e(e) { "PlanRepositoryImpl.uploadEventPhoto FAILED: taskId=$taskId, message=${e.message}" }
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteEventPhoto(taskId: String): Result<Unit> {
+        return try {
+            val actualTaskId = getActualTaskId(taskId)
+            planApi.deleteEventPhoto(actualTaskId)
+
+            val existingTask = database.planoraDatabaseQueries.getTaskById(actualTaskId).executeAsOneOrNull()
+            val existingEventDetails = existingTask?.specificDetails?.let { raw ->
+                try {
+                    json.decodeFromString<com.yusufteker.planora.shared.api.ItemDetails>(
+                        raw.replace("com.yusufteker.pulse.", "com.yusufteker.planora.")
+                    ) as? com.yusufteker.planora.shared.api.ItemDetails.Event
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (existingEventDetails != null) {
+                val clearedDetails: com.yusufteker.planora.shared.api.ItemDetails = existingEventDetails.copy(
+                    photoUrl = null,
+                    photoUploadedByUserId = null,
+                    photoUploadedByName = null,
+                    photoUploadedAt = null
+                )
+                database.planoraDatabaseQueries.updateTaskSpecificDetails(
+                    specificDetails = json.encodeToString(clearedDetails),
+                    id = actualTaskId
+                )
+                notifyDataChanged()
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Napier.e(e) { "PlanRepositoryImpl.deleteEventPhoto FAILED: taskId=$taskId, message=${e.message}" }
             Result.failure(e)
         }
     }

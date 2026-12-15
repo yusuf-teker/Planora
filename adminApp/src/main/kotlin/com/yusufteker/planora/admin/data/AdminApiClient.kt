@@ -3,6 +3,7 @@ package com.yusufteker.planora.admin.data
 import com.yusufteker.planora.shared.api.*
 import io.ktor.client.*
 import io.ktor.client.call.*
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.*
@@ -82,6 +83,11 @@ class AdminApiClient {
     private val client = HttpClient {
         install(ContentNegotiation) {
             json(json)
+        }
+        install(HttpTimeout) {
+            requestTimeoutMillis = 30_000
+            connectTimeoutMillis = 15_000
+            socketTimeoutMillis = 30_000
         }
         defaultRequest {
             contentType(ContentType.Application.Json)
@@ -192,11 +198,20 @@ class AdminApiClient {
         userId: Int,
         title: String,
         body: String,
-        targetApp: String = "PLANORA"
+        targetApp: String = "PLANORA",
+        imageUrl: String? = null
     ): Result<AdminSendPushResponse> = runCatching {
         val response = client.post("$baseUrl/admin/push") {
             attachAuth()
-            setBody(AdminSendPushRequest(userId = userId, targetApp = targetApp, title = title, body = body))
+            setBody(
+                AdminSendPushRequest(
+                    userId = userId,
+                    targetApp = targetApp,
+                    title = title,
+                    body = body,
+                    imageUrl = imageUrl
+                )
+            )
         }
         if (!response.status.isSuccess()) {
             throw Exception("Bildirim gönderilemedi: HTTP ${response.status.value}")
@@ -210,16 +225,42 @@ class AdminApiClient {
     suspend fun sendBroadcastPush(
         title: String,
         body: String,
-        targetApp: String = "PLANORA"
+        targetApp: String = "PLANORA",
+        imageUrl: String? = null
     ): Result<AdminSendPushResponse> = runCatching {
         val response = client.post("$baseUrl/admin/push") {
             attachAuth()
-            setBody(AdminSendPushRequest(broadcastAll = true, targetApp = targetApp, title = title, body = body))
+            setBody(
+                AdminSendPushRequest(
+                    broadcastAll = true,
+                    targetApp = targetApp,
+                    title = title,
+                    body = body,
+                    imageUrl = imageUrl
+                )
+            )
         }
         if (!response.status.isSuccess()) {
             throw Exception("Toplu bildirim gönderilemedi: HTTP ${response.status.value}")
         }
         response.body<AdminSendPushResponse>()
+    }
+
+    /**
+     * Push bildirimi için Base64 görseli sunucuya yükler ve genel URL döner.
+     */
+    suspend fun uploadPushImage(
+        imageBase64: String,
+        contentType: String = "image/jpeg"
+    ): Result<AdminUploadPushImageResponse> = runCatching {
+        val response = client.post("$baseUrl/admin/push/upload-image") {
+            attachAuth()
+            setBody(AdminUploadPushImageRequest(imageBase64 = imageBase64, contentType = contentType))
+        }
+        if (!response.status.isSuccess()) {
+            throw Exception("Görsel yüklenemedi: HTTP ${response.status.value}")
+        }
+        response.body<AdminUploadPushImageResponse>()
     }
 
     /**

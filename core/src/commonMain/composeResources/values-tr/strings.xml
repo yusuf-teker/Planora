@@ -1072,4 +1072,27 @@
      <string name="premium_feature_quick_add_title">Sınırsız Hızlı Etkinlik Kartları</string>
      <string name="premium_feature_quick_add_desc">Tenis, Pilates gibi etkinlikleri uygulama içinden ve ana ekran widget\'ından günlük sınır olmadan birkaç dokunuşla ekle.</string>
      <string name="open_in_maps">Google Haritalar\'da Aç</string>
+
+     <!-- Ortak Oda Etkinlik Fotoğrafları ve Fotoğraf Akışı -->
+     <string name="tab_photos">Fotoğraflar</string>
+     <string name="event_photo_title">Etkinlik Anısı</string>
+     <string name="event_photo_add">Fotoğraf Ekle</string>
+     <string name="event_photo_replace">Fotoğrafı Değiştir</string>
+     <string name="event_photo_delete">Fotoğrafı Sil</string>
+     <string name="event_photo_empty_hint">Her ortak etkinliğe 1 fotoğraf eklenebilir. O anı grubunuzla ölümsüzleştirin.</string>
+     <string name="event_photo_uploaded_by">Ekleyen: %1$s</string>
+     <string name="event_photo_replace_warning_title">Mevcut Fotoğraf Silinecek</string>
+     <string name="event_photo_replace_warning_msg">Her etkinliğe yalnızca 1 fotoğraf eklenebilir. Yeni bir fotoğraf eklerseniz mevcut fotoğraf kalıcı olarak silinecektir. Devam etmek istiyor musunuz?</string>
+     <string name="event_photo_replace_warning_msg_by">Her etkinliğe yalnızca 1 fotoğraf eklenebilir. Yeni bir fotoğraf eklerseniz %1$s tarafından eklenen mevcut fotoğraf kalıcı olarak silinecektir. Devam etmek istiyor musunuz?</string>
+     <string name="event_photo_replace_confirm">Değiştir</string>
+     <string name="event_photo_delete_confirm_title">Etkinlik Fotoğrafını Sil</string>
+     <string name="event_photo_delete_confirm_msg">Bu etkinlik fotoğrafını silmek istediğinizden emin misiniz?</string>
+     <string name="event_photo_upload_success">Etkinlik fotoğrafı güncellendi</string>
+     <string name="event_photo_upload_error">Fotoğraf yüklenemedi</string>
+     <string name="event_photo_delete_success">Etkinlik fotoğrafı silindi</string>
+     <string name="event_photo_delete_error">Fotoğraf silinemedi</string>
+     <string name="event_photo_sync_required">Fotoğraf eklemek için etkinliğin senkronize olmasını bekleyin</string>
+     <string name="room_photos_empty_title">Henüz Anı Fotoğrafı Yok</string>
+     <string name="room_photos_empty_desc">Bu odadaki ortak etkinliklere eklenen fotoğraflar burada zaman akışı olarak görünecektir.</string>
+     <string name="event_photo_view_event">Etkinliğe Git</string>
 </resources>

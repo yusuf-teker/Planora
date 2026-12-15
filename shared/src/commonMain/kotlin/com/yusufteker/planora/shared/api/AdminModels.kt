@@ -41,6 +41,7 @@ data class SetPremiumResponse(
  * @property targetApp Bildirimin gönderileceği hedef uygulama: `"PLANORA"`, `"HEALTHTRACK"` veya `"BOTH"`
  * @property title Bildirim başlığı
  * @property body Bildirim metni
+ * @property imageUrl Bildirimde gösterilecek opsiyonel görsel URL'si
  * @property data İstemciye iletilecek opsiyonel ekstra anahtar-değer haritası
  */
 @Serializable
@@ -52,7 +53,27 @@ data class AdminSendPushRequest(
     val targetApp: String = "PLANORA",
     val title: String,
     val body: String,
+    val imageUrl: String? = null,
     val data: Map<String, String>? = null
+)
+
+/**
+ * Admin panelinden push bildirimi için görsel yükleme isteği (Base64).
+ */
+@Serializable
+data class AdminUploadPushImageRequest(
+    val imageBase64: String,
+    val contentType: String = "image/jpeg"
+)
+
+/**
+ * Admin panelinden push bildirimi için yüklenen görselin yanıtı.
+ */
+@Serializable
+data class AdminUploadPushImageResponse(
+    val success: Boolean,
+    val imageUrl: String,
+    val message: String = "Görsel yüklendi."
 )
 
 /**

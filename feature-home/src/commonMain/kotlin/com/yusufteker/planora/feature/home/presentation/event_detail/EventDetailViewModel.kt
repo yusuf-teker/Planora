@@ -67,6 +67,50 @@ class EventDetailViewModel(
             }
             is EventDetailEvent.OnQuickDuplicate -> quickDuplicateEvent(event.targetDateMs)
             is EventDetailEvent.OnToggleSubTask -> toggleSubTask(event.subTaskId)
+            is EventDetailEvent.OnEventPhotoSelected -> uploadEventPhoto(event.imageBytes)
+            EventDetailEvent.OnDeleteEventPhoto -> deleteEventPhoto()
+        }
+    }
+
+    /**
+     * Uploads or replaces the single moment photo for a shared room event.
+     *
+     * @param imageBytes Compressed JPEG/PNG bytes selected by the user.
+     */
+    private fun uploadEventPhoto(imageBytes: ByteArray) {
+        val rawEventId = _state.value.eventId ?: return
+        val baseEventId = rawEventId.extractBaseTaskId()
+        viewModelScope.launch {
+            if (baseEventId.startsWith("local_")) {
+                setEffect(EventDetailEffect.ShowToast(getString(Res.string.event_photo_sync_required)))
+                return@launch
+            }
+            _state.update { it.copy(isUploadingPhoto = true) }
+            val result = planRepository.uploadEventPhoto(baseEventId, imageBytes)
+            _state.update { it.copy(isUploadingPhoto = false) }
+            if (result.isSuccess) {
+                setEffect(EventDetailEffect.ShowToast(getString(Res.string.event_photo_upload_success)))
+            } else {
+                setEffect(EventDetailEffect.ShowToast(getString(Res.string.event_photo_upload_error)))
+            }
+        }
+    }
+
+    /**
+     * Deletes the moment photo attached to the current shared room event.
+     */
+    private fun deleteEventPhoto() {
+        val rawEventId = _state.value.eventId ?: return
+        val baseEventId = rawEventId.extractBaseTaskId()
+        viewModelScope.launch {
+            _state.update { it.copy(isDeletingPhoto = true) }
+            val result = planRepository.deleteEventPhoto(baseEventId)
+            _state.update { it.copy(isDeletingPhoto = false) }
+            if (result.isSuccess) {
+                setEffect(EventDetailEffect.ShowToast(getString(Res.string.event_photo_delete_success)))
+            } else {
+                setEffect(EventDetailEffect.ShowToast(getString(Res.string.event_photo_delete_error)))
+            }
         }
     }
 
@@ -173,7 +217,8 @@ class EventDetailViewModel(
                         }
                     }
 
-                    val location = (task.specificDetails as? ItemDetails.Event)?.location ?: ""
+                    val eventDetails = task.specificDetails as? ItemDetails.Event
+                    val location = eventDetails?.location ?: ""
                     val ruleObj = try {
                         task.recurrenceRule?.let { Json.decodeFromString<com.yusufteker.planora.shared.api.RecurrenceRule>(it) }
                     } catch (e: Exception) {
@@ -194,6 +239,9 @@ class EventDetailViewModel(
                             recurrenceRule = ruleObj,
                             reminders = task.reminders,
                             subItems = subItemsList,
+                            photoUrl = eventDetails?.photoUrl,
+                            photoUploadedByName = eventDetails?.photoUploadedByName,
+                            photoUploadedAt = eventDetails?.photoUploadedAt,
                             isLoading = false
                         )
                     }

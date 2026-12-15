@@ -108,9 +108,29 @@ sealed class ItemDetails {
     data class Event(
         val location: String? = null,
         val meetingUrl: String? = null,
-        val rsvpStatus: Map<Int, RsvpState> = emptyMap()
+        val rsvpStatus: Map<Int, RsvpState> = emptyMap(),
+        val photoUrl: String? = null,
+        val photoUploadedByUserId: Int? = null,
+        val photoUploadedByName: String? = null,
+        val photoUploadedAt: Long? = null
     ) : ItemDetails()
 }
+
+/**
+ * Response returned after uploading a moment photo for a shared room event.
+ *
+ * @property photoUrl Secure Cloudinary URL of the uploaded photo.
+ * @property uploadedByUserId ID of the user who uploaded the photo.
+ * @property uploadedByName Display name of the user who uploaded the photo.
+ * @property uploadedAt Epoch timestamp in milliseconds when the photo was uploaded.
+ */
+@Serializable
+data class EventPhotoResponse(
+    val photoUrl: String,
+    val uploadedByUserId: Int,
+    val uploadedByName: String,
+    val uploadedAt: Long
+)
 
 @Serializable
 data class TaskDto(

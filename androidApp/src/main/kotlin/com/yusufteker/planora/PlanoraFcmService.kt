@@ -157,6 +157,8 @@ class PlanoraFcmService : FirebaseMessagingService(), KoinComponent {
         val roomId = message.data["roomId"]
         val taskId = message.data["taskId"]
         val rawDeepLink = message.data["deepLink"]
+        val imageUrl = message.data["imageUrl"]?.trim()?.takeIf { it.isNotBlank() }
+            ?: message.notification?.imageUrl?.toString()
 
         val deepLinkUrl = when {
             !rawDeepLink.isNullOrEmpty() -> rawDeepLink
@@ -170,7 +172,8 @@ class PlanoraFcmService : FirebaseMessagingService(), KoinComponent {
             title = title,
             body = body,
             type = type,
-            deepLinkUrl = deepLinkUrl
+            deepLinkUrl = deepLinkUrl,
+            imageUrl = imageUrl
         )
     }
 
@@ -212,11 +215,23 @@ class PlanoraFcmService : FirebaseMessagingService(), KoinComponent {
         }
     }
 
+    private fun downloadNotificationBitmap(url: String): android.graphics.Bitmap? = runCatching {
+        val connection = java.net.URL(url).openConnection().apply {
+            connectTimeout = 4000
+            readTimeout = 4000
+            doInput = true
+        }
+        connection.getInputStream().use { stream ->
+            android.graphics.BitmapFactory.decodeStream(stream)
+        }
+    }.getOrNull()
+
     private fun showNotification(
         title: String,
         body: String,
         type: String = "general",
-        deepLinkUrl: String? = null
+        deepLinkUrl: String? = null,
+        imageUrl: String? = null
     ) {
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -269,17 +284,27 @@ class PlanoraFcmService : FirebaseMessagingService(), KoinComponent {
             else -> "✨ $title" to NotificationCompat.CATEGORY_MESSAGE
         }
 
+        val bigPictureBitmap = imageUrl?.let { downloadNotificationBitmap(it) }
+        val notificationStyle = if (bigPictureBitmap != null) {
+            NotificationCompat.BigPictureStyle()
+                .bigPicture(bigPictureBitmap)
+                .bigLargeIcon(null as android.graphics.Bitmap?)
+                .setBigContentTitle(styledTitle)
+                .setSummaryText(body)
+        } else {
+            NotificationCompat.BigTextStyle()
+                .setBigContentTitle(styledTitle)
+                .bigText(body)
+                .setSummaryText("Planora ✨")
+        }
+
         val builder = NotificationCompat.Builder(this, DEFAULT_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
+            .apply { if (bigPictureBitmap != null) setLargeIcon(bigPictureBitmap) }
             .setColor("#7C4DFF".toColorInt())
             .setContentTitle(styledTitle)
             .setContentText(body)
-            .setStyle(
-                NotificationCompat.BigTextStyle()
-                    .setBigContentTitle(styledTitle)
-                    .bigText(body)
-                    .setSummaryText("Planora ✨")
-            )
+            .setStyle(notificationStyle)
             .setCategory(category)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
