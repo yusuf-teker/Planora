@@ -15,6 +15,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class PushMessageHistoryItem(
+    val title: String,
+    val body: String,
+    val imageUrl: String = "",
+    val timestampMs: Long = 0L
+)
 
 enum class AdminTab {
     DASHBOARD,
@@ -58,19 +69,23 @@ data class AdminUiState(
     val userFilter: UserQuickFilter = UserQuickFilter.ALL,
     val usersList: List<AdminUserSummaryDto> = emptyList(),
     val selectedUser: AdminUserSummaryDto? = null,
+    val isMultiSelectMode: Boolean = false,
+    val selectedPushUserIds: Set<Int> = emptySet(),
 
     // Tasks for selected user
     val selectedUserTasks: List<TaskDto> = emptyList(),
     val isLoadingTasks: Boolean = false,
 
     // Push dialog
-    val pushDialogUser: AdminUserSummaryDto? = null,
+    val pushDialogUsers: List<AdminUserSummaryDto> = emptyList(),
     val pushTargetApp: String = "PLANORA",
     val pushTitle: String = "",
     val pushBody: String = "",
     val pushImageUrl: String = "",
     val isUploadingPushImage: Boolean = false,
     val isSendingPush: Boolean = false,
+    val pushMessageHistory: List<PushMessageHistoryItem> = emptyList(),
+    val pushImageUrlHistory: List<String> = emptyList(),
 
     // Broadcast
     val broadcastTargetApp: String = "PLANORA",
@@ -126,6 +141,16 @@ class AdminViewModel(
 
     private var prefs: SharedPreferences? = null
     private var sessionInitialized = false
+    private val historyJson = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private companion object {
+        const val KEY_PUSH_MESSAGE_HISTORY = "push_message_history"
+        const val KEY_PUSH_IMAGE_URL_HISTORY = "push_image_url_history"
+        const val MAX_HISTORY_ITEMS = 15
+    }
 
     fun initSession(sharedPreferences: SharedPreferences) {
         prefs = sharedPreferences
@@ -139,6 +164,12 @@ class AdminViewModel(
         val savedMode = runCatching { AdminLoginMode.valueOf(savedModeName ?: "") }.getOrDefault(AdminLoginMode.CREDENTIALS)
         val savedToken = sharedPreferences.getString("admin_token", null)?.takeIf { it.isNotBlank() }
         val savedSecret = sharedPreferences.getString("admin_secret", "") ?: ""
+        val savedMessageHistory = sharedPreferences.getString(KEY_PUSH_MESSAGE_HISTORY, null)
+            ?.let { raw -> runCatching { historyJson.decodeFromString<List<PushMessageHistoryItem>>(raw) }.getOrNull() }
+            ?: emptyList()
+        val savedImageUrlHistory = sharedPreferences.getString(KEY_PUSH_IMAGE_URL_HISTORY, null)
+            ?.let { raw -> runCatching { historyJson.decodeFromString<List<String>>(raw) }.getOrNull() }
+            ?: emptyList()
 
         apiClient.baseUrl = savedUrl
         apiClient.adminToken = savedToken
@@ -149,7 +180,9 @@ class AdminViewModel(
                 serverUrl = savedUrl,
                 loginIdentifierInput = savedIdentifier,
                 loginMode = savedMode,
-                adminSecretInput = savedSecret
+                adminSecretInput = savedSecret,
+                pushMessageHistory = savedMessageHistory,
+                pushImageUrlHistory = savedImageUrlHistory
             )
         }
 
@@ -298,7 +331,10 @@ class AdminViewModel(
                 isAuthenticated = false,
                 stats = null,
                 usersList = emptyList(),
-                selectedUser = null
+                selectedUser = null,
+                isMultiSelectMode = false,
+                selectedPushUserIds = emptySet(),
+                pushDialogUsers = emptyList()
             )
         }
     }
@@ -603,6 +639,43 @@ class AdminViewModel(
         }
     }
 
+    fun toggleMultiSelectMode() {
+        _uiState.update { state ->
+            val next = !state.isMultiSelectMode
+            state.copy(
+                isMultiSelectMode = next,
+                selectedPushUserIds = if (next) state.selectedPushUserIds else emptySet()
+            )
+        }
+    }
+
+    fun toggleUserSelection(userId: Int) {
+        _uiState.update { state ->
+            val nextSet = if (userId in state.selectedPushUserIds) {
+                state.selectedPushUserIds - userId
+            } else {
+                state.selectedPushUserIds + userId
+            }
+            state.copy(
+                isMultiSelectMode = true,
+                selectedPushUserIds = nextSet
+            )
+        }
+    }
+
+    fun selectAllUsers(users: List<AdminUserSummaryDto>) {
+        _uiState.update { state ->
+            state.copy(
+                isMultiSelectMode = true,
+                selectedPushUserIds = state.selectedPushUserIds + users.map { it.id }
+            )
+        }
+    }
+
+    fun clearSelectedUsers() {
+        _uiState.update { it.copy(selectedPushUserIds = emptySet()) }
+    }
+
     fun openPushDialog(user: AdminUserSummaryDto) {
         val defaultTarget = if (user.healthTrackFcmDeviceCount > 0L && user.planoraFcmDeviceCount == 0L) {
             "HEALTHTRACK"
@@ -611,7 +684,7 @@ class AdminViewModel(
         }
         _uiState.update {
             it.copy(
-                pushDialogUser = user,
+                pushDialogUsers = listOf(user),
                 pushTargetApp = defaultTarget,
                 pushTitle = "",
                 pushBody = "",
@@ -620,8 +693,52 @@ class AdminViewModel(
         }
     }
 
+    fun openMultiPushDialog() {
+        val state = _uiState.value
+        val selected = state.usersList.filter { it.id in state.selectedPushUserIds }
+        if (selected.isEmpty()) {
+            _uiState.update { it.copy(errorMessage = "Lütfen en az bir kullanıcı seçin.") }
+            return
+        }
+        val defaultTarget = if (selected.all { it.healthTrackFcmDeviceCount > 0L && it.planoraFcmDeviceCount == 0L }) {
+            "HEALTHTRACK"
+        } else {
+            "PLANORA"
+        }
+        _uiState.update {
+            it.copy(
+                pushDialogUsers = selected,
+                pushTargetApp = defaultTarget,
+                pushTitle = "",
+                pushBody = "",
+                pushImageUrl = ""
+            )
+        }
+    }
+
+    fun removePushRecipient(userId: Int) {
+        _uiState.update { state ->
+            val remaining = state.pushDialogUsers.filter { it.id != userId }
+            val nextSelected = state.selectedPushUserIds - userId
+            if (remaining.isEmpty()) {
+                state.copy(
+                    pushDialogUsers = emptyList(),
+                    selectedPushUserIds = nextSelected,
+                    pushTitle = "",
+                    pushBody = "",
+                    pushImageUrl = ""
+                )
+            } else {
+                state.copy(
+                    pushDialogUsers = remaining,
+                    selectedPushUserIds = nextSelected
+                )
+            }
+        }
+    }
+
     fun closePushDialog() {
-        _uiState.update { it.copy(pushDialogUser = null, pushTitle = "", pushBody = "", pushImageUrl = "") }
+        _uiState.update { it.copy(pushDialogUsers = emptyList(), pushTitle = "", pushBody = "", pushImageUrl = "") }
     }
 
     fun onPushTargetAppChanged(targetApp: String) = _uiState.update { it.copy(pushTargetApp = targetApp) }
@@ -630,7 +747,8 @@ class AdminViewModel(
     fun onPushImageUrlChanged(v: String) = _uiState.update { it.copy(pushImageUrl = v) }
 
     fun sendPushToUser() {
-        val user = _uiState.value.pushDialogUser ?: return
+        val targets = _uiState.value.pushDialogUsers
+        if (targets.isEmpty()) return
         val targetApp = _uiState.value.pushTargetApp
         val title = _uiState.value.pushTitle.trim()
         val body = _uiState.value.pushBody.trim()
@@ -646,18 +764,68 @@ class AdminViewModel(
 
         viewModelScope.launch {
             _uiState.update { it.copy(isSendingPush = true) }
-            val result = apiClient.sendPushToUser(user.id, title, body, targetApp = targetApp, imageUrl = imageUrl)
-            result.onSuccess { res ->
-                _uiState.update {
-                    it.copy(
-                        isSendingPush = false,
-                        pushDialogUser = null,
-                        pushImageUrl = "",
-                        successMessage = res.message
-                    )
+            var successCount = 0
+            var failCount = 0
+            var lastSingleMessage: String? = null
+            var lastError: String? = null
+
+            for (user in targets) {
+                val result = apiClient.sendPushToUser(user.id, title, body, targetApp = targetApp, imageUrl = imageUrl)
+                result.onSuccess { res ->
+                    successCount++
+                    lastSingleMessage = res.message
+                }.onFailure { err ->
+                    failCount++
+                    lastError = err.message
                 }
-            }.onFailure { err ->
-                _uiState.update { it.copy(isSendingPush = false, errorMessage = err.message ?: "Bildirim iletilemedi") }
+            }
+
+            if (successCount > 0) {
+                recordPushHistory(title, body, imageUrl)
+            }
+
+            if (targets.size == 1) {
+                if (successCount == 1) {
+                    _uiState.update {
+                        it.copy(
+                            isSendingPush = false,
+                            pushDialogUsers = emptyList(),
+                            pushImageUrl = "",
+                            successMessage = lastSingleMessage ?: "Bildirim gönderildi."
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isSendingPush = false,
+                            errorMessage = lastError ?: "Bildirim iletilemedi"
+                        )
+                    }
+                }
+            } else {
+                if (successCount > 0) {
+                    val summary = buildString {
+                        append("$successCount/${targets.size} kullanıcıya bildirim gönderildi.")
+                        if (failCount > 0) append(" ($failCount başarısız)")
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isSendingPush = false,
+                            pushDialogUsers = emptyList(),
+                            pushImageUrl = "",
+                            selectedPushUserIds = emptySet(),
+                            isMultiSelectMode = false,
+                            successMessage = summary
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isSendingPush = false,
+                            errorMessage = lastError ?: "Bildirimler iletilemedi"
+                        )
+                    }
+                }
             }
         }
     }
@@ -675,6 +843,7 @@ class AdminViewModel(
             }
             apiClient.uploadPushImage(imageBase64, contentType)
                 .onSuccess { res ->
+                    recordImageUrlHistory(res.imageUrl)
                     _uiState.update {
                         if (forBroadcast) {
                             it.copy(
@@ -721,6 +890,7 @@ class AdminViewModel(
             _uiState.update { it.copy(isSendingBroadcast = true) }
             val result = apiClient.sendBroadcastPush(title, body, targetApp = targetApp, imageUrl = imageUrl)
             result.onSuccess { res ->
+                recordPushHistory(title, body, imageUrl)
                 _uiState.update {
                     it.copy(
                         isSendingBroadcast = false,
@@ -734,6 +904,66 @@ class AdminViewModel(
                 _uiState.update { it.copy(isSendingBroadcast = false, errorMessage = err.message ?: "Toplu bildirim başarısız") }
             }
         }
+    }
+
+    private fun recordPushHistory(title: String, body: String, imageUrl: String?) {
+        val normalizedUrl = imageUrl?.trim().orEmpty()
+        val newItem = PushMessageHistoryItem(
+            title = title,
+            body = body,
+            imageUrl = normalizedUrl,
+            timestampMs = System.currentTimeMillis()
+        )
+        val updated = (listOf(newItem) + _uiState.value.pushMessageHistory)
+            .distinctBy { Triple(it.title, it.body, it.imageUrl) }
+            .take(MAX_HISTORY_ITEMS)
+        _uiState.update { it.copy(pushMessageHistory = updated) }
+        saveMessageHistory(updated)
+        if (normalizedUrl.isNotBlank()) {
+            recordImageUrlHistory(normalizedUrl)
+        }
+    }
+
+    private fun recordImageUrlHistory(url: String) {
+        val trimmed = url.trim()
+        if (trimmed.isBlank()) return
+        val updated = (listOf(trimmed) + _uiState.value.pushImageUrlHistory)
+            .distinct()
+            .take(MAX_HISTORY_ITEMS)
+        _uiState.update { it.copy(pushImageUrlHistory = updated) }
+        saveImageUrlHistory(updated)
+    }
+
+    fun deleteMessageHistoryItem(item: PushMessageHistoryItem) {
+        val updated = _uiState.value.pushMessageHistory.filterNot {
+            it.title == item.title && it.body == item.body && it.imageUrl == item.imageUrl
+        }
+        _uiState.update { it.copy(pushMessageHistory = updated) }
+        saveMessageHistory(updated)
+    }
+
+    fun clearMessageHistory() {
+        _uiState.update { it.copy(pushMessageHistory = emptyList()) }
+        saveMessageHistory(emptyList())
+    }
+
+    fun deleteImageUrlHistoryItem(url: String) {
+        val updated = _uiState.value.pushImageUrlHistory.filterNot { it == url }
+        _uiState.update { it.copy(pushImageUrlHistory = updated) }
+        saveImageUrlHistory(updated)
+    }
+
+    fun clearImageUrlHistory() {
+        _uiState.update { it.copy(pushImageUrlHistory = emptyList()) }
+        saveImageUrlHistory(emptyList())
+    }
+
+    private fun saveMessageHistory(list: List<PushMessageHistoryItem>) {
+        prefs?.edit()?.putString(KEY_PUSH_MESSAGE_HISTORY, historyJson.encodeToString(list))?.apply()
+    }
+
+    private fun saveImageUrlHistory(list: List<String>) {
+        prefs?.edit()?.putString(KEY_PUSH_IMAGE_URL_HISTORY, historyJson.encodeToString(list))?.apply()
     }
 
     fun openDeleteDialog(user: AdminUserSummaryDto) {
@@ -756,6 +986,7 @@ class AdminViewModel(
                         userToDelete = null,
                         successMessage = res.message,
                         usersList = state.usersList.filter { it.id != user.id },
+                        selectedPushUserIds = state.selectedPushUserIds - user.id,
                         selectedUser = if (state.selectedUser?.id == user.id) null else state.selectedUser
                     )
                 }

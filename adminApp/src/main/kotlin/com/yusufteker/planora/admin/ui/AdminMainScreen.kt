@@ -233,16 +233,18 @@ fun AdminMainScreen(
         )
     }
 
-    // Özel Push Bildirimi Gönderme Diyalogu
-    if (uiState.pushDialogUser != null) {
+    // Özel Push Bildirimi Gönderme Diyalogu (Tekli veya Çoklu Seçim)
+    if (uiState.pushDialogUsers.isNotEmpty()) {
         SendPushDialog(
-            user = uiState.pushDialogUser!!,
+            users = uiState.pushDialogUsers,
             targetApp = uiState.pushTargetApp,
             title = uiState.pushTitle,
             body = uiState.pushBody,
             imageUrl = uiState.pushImageUrl,
             isUploadingImage = uiState.isUploadingPushImage,
             isSending = uiState.isSendingPush,
+            messageHistory = uiState.pushMessageHistory,
+            recentImageUrls = uiState.pushImageUrlHistory,
             onTargetAppChange = viewModel::onPushTargetAppChanged,
             onTitleChange = viewModel::onPushTitleChanged,
             onBodyChange = viewModel::onPushBodyChanged,
@@ -250,6 +252,10 @@ fun AdminMainScreen(
             onUploadImageBase64 = { base64, contentType ->
                 viewModel.uploadPushImage(base64, contentType, forBroadcast = false)
             },
+            onRemoveRecipient = viewModel::removePushRecipient,
+            onDeleteMessageHistory = viewModel::deleteMessageHistoryItem,
+            onClearMessageHistory = viewModel::clearMessageHistory,
+            onDeleteRecentImageUrl = viewModel::deleteImageUrlHistoryItem,
             onSend = viewModel::sendPushToUser,
             onDismiss = viewModel::closePushDialog
         )
@@ -925,6 +931,89 @@ private fun UsersTabContent(viewModel: AdminViewModel, uiState: AdminUiState) {
                     label = { Text(label, fontSize = 12.sp) }
                 )
             }
+            FilterChip(
+                selected = uiState.isMultiSelectMode,
+                onClick = viewModel::toggleMultiSelectMode,
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (uiState.isMultiSelectMode) Icons.Default.CheckBox else Icons.Default.DoneAll,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                label = { Text("Çoklu Seçim", fontSize = 12.sp) }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = uiState.isMultiSelectMode || uiState.selectedPushUserIds.isNotEmpty(),
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${uiState.selectedPushUserIds.size} kişi seçili",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(
+                                onClick = { viewModel.selectAllUsers(filteredUsers) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text("Tümünü Seç", fontSize = 12.sp)
+                            }
+                            TextButton(
+                                onClick = viewModel::clearSelectedUsers,
+                                enabled = uiState.selectedPushUserIds.isNotEmpty(),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text("Temizle", fontSize = 12.sp)
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = viewModel::openMultiPushDialog,
+                        enabled = uiState.selectedPushUserIds.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(vertical = 8.dp)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Send,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Bildirim Gönder (${uiState.selectedPushUserIds.size})",
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -935,9 +1024,13 @@ private fun UsersTabContent(viewModel: AdminViewModel, uiState: AdminUiState) {
         ) {
             items(filteredUsers, key = { it.id }) { user ->
                 val userStreak = uiState.streaksList.firstOrNull { it.userId == user.id }
+                val isSelected = user.id in uiState.selectedPushUserIds
                 UserCard(
                     user = user,
                     streakDays = userStreak?.currentStreakDays,
+                    isMultiSelectMode = uiState.isMultiSelectMode,
+                    isSelected = isSelected,
+                    onToggleSelect = { viewModel.toggleUserSelection(user.id) },
                     onClick = { viewModel.openUserDetail(user) },
                     onSendPush = { viewModel.openPushDialog(user) }
                 )
@@ -950,21 +1043,43 @@ private fun UsersTabContent(viewModel: AdminViewModel, uiState: AdminUiState) {
 private fun UserCard(
     user: AdminUserSummaryDto,
     streakDays: Int? = null,
+    isMultiSelectMode: Boolean = false,
+    isSelected: Boolean = false,
+    onToggleSelect: () -> Unit = {},
     onClick: () -> Unit = {},
     onSendPush: () -> Unit
 ) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .clickable(onClick = if (isMultiSelectMode) onToggleSelect else onClick),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+        border = if (isMultiSelectMode && isSelected) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        },
+        colors = CardDefaults.cardColors(
+            containerColor = if (isMultiSelectMode && isSelected) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            }
+        )
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (isMultiSelectMode) {
+                    Checkbox(
+                        checked = isSelected,
+                        onCheckedChange = { onToggleSelect() },
+                        modifier = Modifier.padding(end = 4.dp)
+                    )
+                }
+
                 Box(
                     modifier = Modifier
                         .size(40.dp)
@@ -1460,12 +1575,78 @@ private fun QuickTemplatesBar(
 }
 
 @Composable
+private fun PushMessageHistoryBar(
+    history: List<PushMessageHistoryItem>,
+    onSelect: (PushMessageHistoryItem) -> Unit,
+    onDelete: (PushMessageHistoryItem) -> Unit,
+    onClearAll: () -> Unit
+) {
+    if (history.isEmpty()) return
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Son Mesajlar (Hızlı Öneri)",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            TextButton(
+                onClick = onClearAll,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                modifier = Modifier.height(26.dp)
+            ) {
+                Text("Temizle", fontSize = 11.sp)
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            history.forEach { item ->
+                val labelText = if (item.imageUrl.isNotBlank()) "🖼️ ${item.title}" else item.title
+                InputChip(
+                    selected = false,
+                    onClick = { onSelect(item) },
+                    label = {
+                        Text(
+                            text = labelText,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 180.dp)
+                        )
+                    },
+                    trailingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Geçmişten Kaldır",
+                            modifier = Modifier
+                                .size(15.dp)
+                                .clickable { onDelete(item) }
+                        )
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun PushImagePickerSection(
     imageUrl: String,
     isUploading: Boolean,
     onImageUrlChange: (String) -> Unit,
     onPickImageBase64: (base64: String, contentType: String) -> Unit,
-    onClearImage: () -> Unit
+    onClearImage: () -> Unit,
+    recentImageUrls: List<String> = emptyList(),
+    onDeleteRecentImageUrl: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1612,6 +1793,74 @@ private fun PushImagePickerSection(
                 shape = RoundedCornerShape(10.dp)
             )
 
+            if (recentImageUrls.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Son Görsel URL'leri (Hızlı Öneri)",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        recentImageUrls.forEach { url ->
+                            val shortLabel = remember(url) {
+                                runCatching {
+                                    val parsed = java.net.URI(url)
+                                    val lastSeg = parsed.path?.trimEnd('/')?.substringAfterLast('/').orEmpty()
+                                    if (lastSeg.isNotBlank()) lastSeg else (parsed.host ?: url)
+                                }.getOrDefault(url)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (imageUrl.trim() == url) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                ),
+                                modifier = Modifier.clickable { onImageUrlChange(url) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    AsyncImage(
+                                        model = url,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    )
+                                    Text(
+                                        text = shortLabel,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 120.dp)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "URL Geçmişinden Kaldır",
+                                        modifier = Modifier
+                                            .size(14.dp)
+                                            .clickable { onDeleteRecentImageUrl(url) },
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (urlWarning != null) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
@@ -1727,6 +1976,19 @@ private fun BroadcastTabContent(viewModel: AdminViewModel, uiState: AdminUiState
             }
         )
 
+        PushMessageHistoryBar(
+            history = uiState.pushMessageHistory,
+            onSelect = { item ->
+                viewModel.onBroadcastTitleChanged(item.title)
+                viewModel.onBroadcastBodyChanged(item.body)
+                if (item.imageUrl.isNotBlank()) {
+                    viewModel.onBroadcastImageUrlChanged(item.imageUrl)
+                }
+            },
+            onDelete = viewModel::deleteMessageHistoryItem,
+            onClearAll = viewModel::clearMessageHistory
+        )
+
         PushImagePickerSection(
             imageUrl = uiState.broadcastImageUrl,
             isUploading = uiState.isUploadingBroadcastImage,
@@ -1734,7 +1996,9 @@ private fun BroadcastTabContent(viewModel: AdminViewModel, uiState: AdminUiState
             onPickImageBase64 = { base64, contentType ->
                 viewModel.uploadPushImage(base64, contentType, forBroadcast = true)
             },
-            onClearImage = { viewModel.onBroadcastImageUrlChanged("") }
+            onClearImage = { viewModel.onBroadcastImageUrlChanged("") },
+            recentImageUrls = uiState.pushImageUrlHistory,
+            onDeleteRecentImageUrl = viewModel::deleteImageUrlHistoryItem
         )
 
         OutlinedTextField(
@@ -1895,26 +2159,38 @@ private fun UserTasksDialog(
 
 @Composable
 private fun SendPushDialog(
-    user: AdminUserSummaryDto,
+    users: List<AdminUserSummaryDto>,
     targetApp: String,
     title: String,
     body: String,
     imageUrl: String,
     isUploadingImage: Boolean,
     isSending: Boolean,
+    messageHistory: List<PushMessageHistoryItem>,
+    recentImageUrls: List<String>,
     onTargetAppChange: (String) -> Unit,
     onTitleChange: (String) -> Unit,
     onBodyChange: (String) -> Unit,
     onImageUrlChange: (String) -> Unit,
     onUploadImageBase64: (base64: String, contentType: String) -> Unit,
+    onRemoveRecipient: (Int) -> Unit,
+    onDeleteMessageHistory: (PushMessageHistoryItem) -> Unit,
+    onClearMessageHistory: () -> Unit,
+    onDeleteRecentImageUrl: (String) -> Unit,
     onSend: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val targetLabel = targetAppDisplayLabel(targetApp)
-    val deviceSummary = if (user.planoraFcmDeviceCount > 0 || user.healthTrackFcmDeviceCount > 0) {
-        "${user.fcmDeviceCount} Aktif Cihaz (P:${user.planoraFcmDeviceCount} • H:${user.healthTrackFcmDeviceCount})"
+    val isSingle = users.size == 1
+    val singleUser = users.firstOrNull()
+    val totalPlanora = users.sumOf { it.planoraFcmDeviceCount }
+    val totalHealthTrack = users.sumOf { it.healthTrackFcmDeviceCount }
+    val totalDevices = users.sumOf { it.fcmDeviceCount }
+
+    val deviceSummary = if (totalPlanora > 0 || totalHealthTrack > 0) {
+        "$totalDevices Aktif Cihaz (P:$totalPlanora • H:$totalHealthTrack)"
     } else {
-        "${user.fcmDeviceCount} Aktif Cihaz"
+        "$totalDevices Aktif Cihaz"
     }
 
     AlertDialog(
@@ -1925,7 +2201,7 @@ private fun SendPushDialog(
         confirmButton = {
             Button(onClick = onSend, enabled = !isSending) {
                 if (isSending) CircularProgressIndicator(modifier = Modifier.size(16.dp), color = MaterialTheme.colorScheme.onPrimary)
-                else Text("$targetLabel Gönder")
+                else Text(if (isSingle) "$targetLabel Gönder" else "$targetLabel (${users.size} Kişi)")
             }
         },
         dismissButton = {
@@ -1933,9 +2209,21 @@ private fun SendPushDialog(
         },
         title = {
             Column {
-                Text("Bildirim Gönder: @${user.username}", fontWeight = FontWeight.Bold, fontSize = 17.sp)
                 Text(
-                    text = "${user.name} • $deviceSummary",
+                    text = if (isSingle && singleUser != null) {
+                        "Bildirim Gönder: @${singleUser.username}"
+                    } else {
+                        "Toplu Bildirim: ${users.size} Kişi"
+                    },
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp
+                )
+                Text(
+                    text = if (isSingle && singleUser != null) {
+                        "${singleUser.name} • $deviceSummary"
+                    } else {
+                        "Toplam $deviceSummary"
+                    },
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1946,11 +2234,37 @@ private fun SendPushDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (!isSingle) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        users.forEach { u ->
+                            InputChip(
+                                selected = true,
+                                onClick = {},
+                                label = { Text("@${u.username}", fontSize = 12.sp) },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Alıcıyı Çıkar",
+                                        modifier = Modifier
+                                            .size(15.dp)
+                                            .clickable { onRemoveRecipient(u.id) }
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+
                 TargetAppSelector(
                     selectedTargetApp = targetApp,
                     onSelectTargetApp = onTargetAppChange,
-                    planoraCount = user.planoraFcmDeviceCount,
-                    healthTrackCount = user.healthTrackFcmDeviceCount
+                    planoraCount = totalPlanora,
+                    healthTrackCount = totalHealthTrack
                 )
 
                 MobileNotificationPreviewCard(
@@ -1958,7 +2272,11 @@ private fun SendPushDialog(
                     body = body,
                     targetApp = targetApp,
                     imageUrl = imageUrl,
-                    recipientBadgeText = "@${user.username}"
+                    recipientBadgeText = if (isSingle && singleUser != null) {
+                        "@${singleUser.username}"
+                    } else {
+                        "${users.size} Seçili Kişi"
+                    }
                 )
 
                 QuickTemplatesBar(
@@ -1968,12 +2286,27 @@ private fun SendPushDialog(
                     }
                 )
 
+                PushMessageHistoryBar(
+                    history = messageHistory,
+                    onSelect = { item ->
+                        onTitleChange(item.title)
+                        onBodyChange(item.body)
+                        if (item.imageUrl.isNotBlank()) {
+                            onImageUrlChange(item.imageUrl)
+                        }
+                    },
+                    onDelete = onDeleteMessageHistory,
+                    onClearAll = onClearMessageHistory
+                )
+
                 PushImagePickerSection(
                     imageUrl = imageUrl,
                     isUploading = isUploadingImage,
                     onImageUrlChange = onImageUrlChange,
                     onPickImageBase64 = onUploadImageBase64,
-                    onClearImage = { onImageUrlChange("") }
+                    onClearImage = { onImageUrlChange("") },
+                    recentImageUrls = recentImageUrls,
+                    onDeleteRecentImageUrl = onDeleteRecentImageUrl
                 )
 
                 OutlinedTextField(
