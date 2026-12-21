@@ -107,6 +107,39 @@ actual val platformCoreModule = module {
                             )
                         """.trimIndent())
                         db.execSQL("CREATE INDEX IF NOT EXISTS index_quickEventPreset_sort ON quickEventPresetEntity(sortOrder ASC, usageCount DESC)")
+                        db.execSQL("""
+                            CREATE TABLE IF NOT EXISTS roomFinanceGoalEntity (
+                                id TEXT NOT NULL PRIMARY KEY,
+                                roomId TEXT NOT NULL,
+                                name TEXT NOT NULL,
+                                targetAmount REAL,
+                                currency TEXT NOT NULL DEFAULT 'TRY',
+                                createdBy INTEGER NOT NULL,
+                                createdAt INTEGER NOT NULL,
+                                updatedAt INTEGER NOT NULL,
+                                isSynced INTEGER NOT NULL DEFAULT 1
+                            )
+                        """.trimIndent())
+                        db.execSQL("CREATE INDEX IF NOT EXISTS index_roomFinanceGoal_roomId ON roomFinanceGoalEntity(roomId, createdAt ASC)")
+                        db.execSQL("""
+                            CREATE TABLE IF NOT EXISTS roomFinanceItemEntity (
+                                id TEXT NOT NULL PRIMARY KEY,
+                                roomId TEXT NOT NULL,
+                                category TEXT NOT NULL,
+                                title TEXT NOT NULL,
+                                quantity REAL NOT NULL DEFAULT 0.0,
+                                unit TEXT NOT NULL DEFAULT 'adet',
+                                estimatedValue REAL NOT NULL DEFAULT 0.0,
+                                currency TEXT NOT NULL DEFAULT 'TRY',
+                                note TEXT,
+                                createdBy INTEGER NOT NULL,
+                                updatedBy INTEGER NOT NULL,
+                                createdAt INTEGER NOT NULL,
+                                updatedAt INTEGER NOT NULL,
+                                isSynced INTEGER NOT NULL DEFAULT 1
+                            )
+                        """.trimIndent())
+                        db.execSQL("CREATE INDEX IF NOT EXISTS index_roomFinanceItem_roomId ON roomFinanceItemEntity(roomId, updatedAt DESC)")
                     } catch (e: Exception) {
                         e.printStackTrace()
                     }

@@ -102,13 +102,26 @@ fun RoomFinanceComponent(
     var preselectedCategoryForAdd by remember { mutableStateOf<String?>(null) }
     var selectedItemForSheet by remember { mutableStateOf<RoomFinanceItemDto?>(null) }
     var isCreateGoalDialogOpen by remember { mutableStateOf(false) }
+    var prefillGoalNameForCreate by remember { mutableStateOf<String?>(null) }
     var goalToEdit by remember { mutableStateOf<RoomFinanceGoalDto?>(null) }
 
-    // All selectable purposes: room's saved goals + any legacy categories from items
-    val selectablePurposes = remember(goals, items) {
+    val defaultInvestment = stringResource(Res.string.room_finance_category_investment)
+    val defaultVacation = stringResource(Res.string.room_finance_category_vacation)
+    val defaultSavings = stringResource(Res.string.room_finance_category_savings)
+
+    // Purposes shown in the list: room's saved goals + any categories from existing items
+    val activePurposes = remember(goals, items) {
         val goalNames = goals.map { it.name.trim() }.filter { it.isNotBlank() }
         val itemCats = items.map { it.category.trim() }.filter { it.isNotBlank() }
         (goalNames + itemCats).distinctBy { it.lowercase() }
+    }
+
+    // Selectable chips inside Add/Edit Asset sheet: default presets + room's saved goals + item categories
+    val selectablePurposes = remember(goals, items, defaultInvestment, defaultVacation, defaultSavings) {
+        val goalNames = goals.map { it.name.trim() }.filter { it.isNotBlank() }
+        val itemCats = items.map { it.category.trim() }.filter { it.isNotBlank() }
+        (listOf(defaultInvestment, defaultVacation, defaultSavings) + goalNames + itemCats)
+            .distinctBy { it.lowercase() }
     }
 
     val goalsByLowerName = remember(goals) {
@@ -119,9 +132,9 @@ fun RoomFinanceComponent(
         items.groupBy { it.category.trim().lowercase() }
     }
 
-    // Build ordered sections: all goals first (in creation order), then any orphan item categories
-    val sections = remember(goals, items, selectablePurposes) {
-        selectablePurposes.map { purposeName ->
+    // Build ordered sections for the main list
+    val sections = remember(goals, items, activePurposes) {
+        activePurposes.map { purposeName ->
             val key = purposeName.lowercase()
             PurposeSection(
                 name = purposeName,
@@ -158,59 +171,39 @@ fun RoomFinanceComponent(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = stringResource(Res.string.room_finance_estimated_total),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            if (totalsByCurrency.isEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = formatCurrencyAmount(0.0, "TRY"),
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    text = stringResource(Res.string.room_finance_estimated_total),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            } else {
-                                totalsByCurrency.forEachIndexed { index, (currency, total) ->
+                                Spacer(modifier = Modifier.height(4.dp))
+                                if (totalsByCurrency.isEmpty()) {
                                     Text(
-                                        text = "~${formatCurrencyAmount(total, currency)}",
-                                        style = if (index == 0) {
-                                            MaterialTheme.typography.headlineSmall
-                                        } else {
-                                            MaterialTheme.typography.titleMedium
-                                        },
+                                        text = formatCurrencyAmount(0.0, "TRY"),
+                                        style = MaterialTheme.typography.headlineSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
+                                } else {
+                                    totalsByCurrency.forEachIndexed { index, (currency, total) ->
+                                        Text(
+                                            text = "~${formatCurrencyAmount(total, currency)}",
+                                            style = if (index == 0) {
+                                                MaterialTheme.typography.headlineSmall
+                                            } else {
+                                                MaterialTheme.typography.titleMedium
+                                            },
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
                                 }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { isCreateGoalDialogOpen = true },
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(Res.string.room_finance_add_goal),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
 
                             Button(
@@ -219,21 +212,18 @@ fun RoomFinanceComponent(
                                     isAddItemSheetOpen = true
                                 },
                                 shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                modifier = Modifier.weight(1f)
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Add,
                                     contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = stringResource(Res.string.room_finance_add_item),
                                     style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
@@ -302,7 +292,7 @@ fun RoomFinanceComponent(
                                 if (section.goal != null) {
                                     goalToEdit = section.goal
                                 } else {
-                                    // Allow turning a legacy category into a goal with an optional target
+                                    prefillGoalNameForCreate = section.name
                                     isCreateGoalDialogOpen = true
                                 }
                             },
@@ -321,11 +311,25 @@ fun RoomFinanceComponent(
     if (isAddItemSheetOpen) {
         AddFinanceItemBottomSheet(
             selectablePurposes = selectablePurposes,
+            goalsByLowerName = goalsByLowerName,
             initialCategory = preselectedCategoryForAdd,
             onDismiss = { isAddItemSheetOpen = false },
-            onRequestNewGoal = { isCreateGoalDialogOpen = true },
-            onSave = { category, title, quantity, unit, estimatedValue, currency, note ->
+            onRequestNewGoal = {
+                prefillGoalNameForCreate = null
+                isCreateGoalDialogOpen = true
+            },
+            onSave = { category, title, quantity, unit, estimatedValue, currency, note, goalTargetAmount ->
                 isAddItemSheetOpen = false
+                val existingGoal = goalsByLowerName[category.trim().lowercase()]
+                if (goalTargetAmount != null && goalTargetAmount > 0.0) {
+                    if (existingGoal != null) {
+                        if (existingGoal.targetAmount != goalTargetAmount || existingGoal.currency != currency) {
+                            onUpdateGoal(existingGoal.id, existingGoal.name, goalTargetAmount, currency)
+                        }
+                    } else {
+                        onCreateGoal(category, goalTargetAmount, currency)
+                    }
+                }
                 onCreateItem(category, title, quantity, unit, estimatedValue, currency, note)
             }
         )
@@ -336,7 +340,10 @@ fun RoomFinanceComponent(
             item = activeItem,
             selectablePurposes = selectablePurposes,
             onDismiss = { selectedItemForSheet = null },
-            onRequestNewGoal = { isCreateGoalDialogOpen = true },
+            onRequestNewGoal = {
+                prefillGoalNameForCreate = null
+                isCreateGoalDialogOpen = true
+            },
             onAddToItem = { addedQty, newEstValue, note ->
                 selectedItemForSheet = null
                 onAddToItem(activeItem, addedQty, newEstValue, note)
@@ -355,9 +362,14 @@ fun RoomFinanceComponent(
     if (isCreateGoalDialogOpen) {
         FinanceGoalDialog(
             existingGoal = null,
-            onDismiss = { isCreateGoalDialogOpen = false },
+            initialName = prefillGoalNameForCreate,
+            onDismiss = {
+                isCreateGoalDialogOpen = false
+                prefillGoalNameForCreate = null
+            },
             onSave = { name, targetAmount, currency ->
                 isCreateGoalDialogOpen = false
+                prefillGoalNameForCreate = null
                 preselectedCategoryForAdd = name
                 onCreateGoal(name, targetAmount, currency)
             },
@@ -368,6 +380,7 @@ fun RoomFinanceComponent(
     goalToEdit?.let { editingGoal ->
         FinanceGoalDialog(
             existingGoal = editingGoal,
+            initialName = null,
             onDismiss = { goalToEdit = null },
             onSave = { name, targetAmount, currency ->
                 goalToEdit = null
@@ -450,18 +463,16 @@ private fun PurposeGroupCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (goal != null) {
-                            IconButton(
-                                onClick = onEditGoalClick,
-                                modifier = Modifier.size(26.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = stringResource(Res.string.room_finance_edit_goal_title),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
+                        IconButton(
+                            onClick = onEditGoalClick,
+                            modifier = Modifier.size(26.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (goal != null) Icons.Default.Edit else Icons.Default.Flag,
+                                contentDescription = stringResource(Res.string.room_finance_edit_goal_title),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
                         }
                     }
 
@@ -745,6 +756,7 @@ private fun RoomFinancePremiumGate(
 @Composable
 private fun FinanceGoalDialog(
     existingGoal: RoomFinanceGoalDto?,
+    initialName: String? = null,
     onDismiss: () -> Unit,
     onSave: (name: String, targetAmount: Double?, currency: String) -> Unit,
     onDelete: (() -> Unit)?
@@ -756,7 +768,7 @@ private fun FinanceGoalDialog(
         listOf(defaultInvestment, defaultVacation, defaultSavings)
     }
 
-    var name by remember(existingGoal) { mutableStateOf(existingGoal?.name.orEmpty()) }
+    var name by remember(existingGoal, initialName) { mutableStateOf(existingGoal?.name ?: initialName.orEmpty()) }
     var targetText by remember(existingGoal) {
         mutableStateOf(existingGoal?.targetAmount?.let { formatInputNumber(it) }.orEmpty())
     }
@@ -888,6 +900,7 @@ private fun FinanceGoalDialog(
 @Composable
 private fun AddFinanceItemBottomSheet(
     selectablePurposes: List<String>,
+    goalsByLowerName: Map<String, RoomFinanceGoalDto>,
     initialCategory: String?,
     onDismiss: () -> Unit,
     onRequestNewGoal: () -> Unit,
@@ -898,7 +911,8 @@ private fun AddFinanceItemBottomSheet(
         unit: String,
         estimatedValue: Double,
         currency: String,
-        note: String?
+        note: String?,
+        goalTargetAmount: Double?
     ) -> Unit
 ) {
     val defaultUnit = stringResource(Res.string.room_finance_unit_pcs)
@@ -922,6 +936,12 @@ private fun AddFinanceItemBottomSheet(
         }
     }
 
+    var goalTargetText by remember { mutableStateOf("") }
+    LaunchedEffect(selectedCategory, goalsByLowerName) {
+        val existing = goalsByLowerName[selectedCategory.trim().lowercase()]
+        goalTargetText = existing?.targetAmount?.takeIf { it > 0.0 }?.let { formatInputNumber(it) }.orEmpty()
+    }
+
     var title by remember { mutableStateOf("") }
     var quantityText by remember { mutableStateOf("") }
     var unit by remember { mutableStateOf(defaultUnit) }
@@ -931,9 +951,12 @@ private fun AddFinanceItemBottomSheet(
 
     val parsedQty = parseDecimalInput(quantityText)
     val parsedEst = parseDecimalInput(estimatedValueText)
+    val parsedGoalTarget = if (goalTargetText.isBlank()) null else parseDecimalInput(goalTargetText)
+    val isGoalTargetValid = goalTargetText.isBlank() || (parsedGoalTarget != null && parsedGoalTarget > 0.0)
     val isValid = selectedCategory.isNotBlank() && title.isNotBlank() &&
         parsedQty != null && parsedQty >= 0.0 &&
-        parsedEst != null && parsedEst >= 0.0
+        parsedEst != null && parsedEst >= 0.0 &&
+        isGoalTargetValid
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -964,6 +987,9 @@ private fun AddFinanceItemBottomSheet(
                 onCategorySelect = { selectedCategory = it },
                 selectablePurposes = selectablePurposes,
                 onRequestNewGoal = onRequestNewGoal,
+                goalTargetText = goalTargetText,
+                onGoalTargetChange = { goalTargetText = it },
+                showGoalTargetField = true,
                 title = title,
                 onTitleChange = { title = it },
                 quantityText = quantityText,
@@ -989,7 +1015,8 @@ private fun AddFinanceItemBottomSheet(
                             unit.trim().ifBlank { defaultUnit },
                             parsedEst!!,
                             currency,
-                            note.trim().takeIf { it.isNotBlank() }
+                            note.trim().takeIf { it.isNotBlank() },
+                            parsedGoalTarget
                         )
                     }
                 },
@@ -1262,6 +1289,9 @@ private fun FinanceFormFields(
     onCategorySelect: (String) -> Unit,
     selectablePurposes: List<String>,
     onRequestNewGoal: () -> Unit,
+    goalTargetText: String = "",
+    onGoalTargetChange: (String) -> Unit = {},
+    showGoalTargetField: Boolean = false,
     title: String,
     onTitleChange: (String) -> Unit,
     quantityText: String,
@@ -1297,14 +1327,14 @@ private fun FinanceFormFields(
                 )
             }
             item(key = "add_new_purpose_chip") {
-                AssistChip(
+                FilterChip(
+                    selected = false,
                     onClick = onRequestNewGoal,
-                    label = { Text(stringResource(Res.string.room_finance_add_goal), style = MaterialTheme.typography.labelMedium) },
-                    leadingIcon = {
+                    label = {
                         Icon(
                             imageVector = Icons.Default.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            contentDescription = stringResource(Res.string.room_finance_add_goal),
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 )
@@ -1316,6 +1346,27 @@ private fun FinanceFormFields(
                 text = stringResource(Res.string.room_finance_select_or_create_goal_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (showGoalTargetField) {
+            OutlinedTextField(
+                value = goalTargetText,
+                onValueChange = onGoalTargetChange,
+                label = { Text(stringResource(Res.string.room_finance_goal_target_label)) },
+                placeholder = { Text(stringResource(Res.string.room_finance_goal_target_placeholder)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Flag,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
             )
         }
 
