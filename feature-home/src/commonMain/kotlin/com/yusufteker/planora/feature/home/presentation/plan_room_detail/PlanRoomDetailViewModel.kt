@@ -132,7 +132,15 @@ class PlanRoomDetailViewModel(
             }
             
             // Tabs, Filters and Calendar Events
-            is PlanRoomDetailEvent.OnTabSelected -> setState { copy(selectedTab = event.tab) }
+            is PlanRoomDetailEvent.OnTabSelected -> {
+                setState { copy(selectedTab = event.tab) }
+                if (event.tab == RoomDetailTab.FINANCE && currentState.isPremium && currentState.roomId.isNotBlank()) {
+                    viewModelScope.launch {
+                        planRepository.fetchRoomFinanceGoals(currentState.roomId)
+                        planRepository.fetchRoomFinanceItems(currentState.roomId)
+                    }
+                }
+            }
             is PlanRoomDetailEvent.OnFilterSelected -> setState { copy(selectedFilter = event.filter) }
             is PlanRoomDetailEvent.OnMemberFilterSelected -> {
                 val current = currentState.selectedMemberUserIdsFilter
@@ -186,6 +194,181 @@ class PlanRoomDetailViewModel(
             }
             is PlanRoomDetailEvent.OnToggleTaskStatus -> toggleTaskStatus(event.task)
             is PlanRoomDetailEvent.OnQuickCreateTask -> quickCreateTask(event.title)
+
+            // Room Finance Events (Premium)
+            PlanRoomDetailEvent.OnNavigateToPremiumClick -> setEffect(PlanRoomDetailEffect.NavigateToPremium)
+            is PlanRoomDetailEvent.OnCreateFinanceItem -> createFinanceItem(event)
+            is PlanRoomDetailEvent.OnUpdateFinanceItem -> updateFinanceItem(event)
+            is PlanRoomDetailEvent.OnAddToFinanceItem -> addToFinanceItem(event)
+            is PlanRoomDetailEvent.OnDeleteFinanceItem -> deleteFinanceItem(event.itemId)
+
+            // Room Finance Goal Events (Premium)
+            is PlanRoomDetailEvent.OnCreateFinanceGoal -> createFinanceGoal(event)
+            is PlanRoomDetailEvent.OnUpdateFinanceGoal -> updateFinanceGoal(event)
+            is PlanRoomDetailEvent.OnDeleteFinanceGoal -> deleteFinanceGoal(event.goalId)
+        }
+    }
+
+    /**
+     * Creates a new shared finance purpose / goal (with optional target amount) for the current room.
+     */
+    private fun createFinanceGoal(event: PlanRoomDetailEvent.OnCreateFinanceGoal) {
+        val roomId = currentState.roomId
+        if (roomId.isBlank() || !currentState.isPremium) return
+        viewModelScope.launch {
+            val result = planRepository.createRoomFinanceGoal(
+                roomId = roomId,
+                request = com.yusufteker.planora.shared.api.CreateRoomFinanceGoalRequest(
+                    name = event.name,
+                    targetAmount = event.targetAmount,
+                    currency = event.currency
+                )
+            )
+            if (result.isSuccess) {
+                setEffect(PlanRoomDetailEffect.ShowToast(getString(Res.string.room_finance_goal_saved_toast)))
+            } else {
+                setEffect(PlanRoomDetailEffect.ShowToast(result.exceptionOrNull()?.message ?: getString(Res.string.error_operation_failed)))
+            }
+        }
+    }
+
+    /**
+     * Updates an existing shared finance purpose / goal in the current room.
+     */
+    private fun updateFinanceGoal(event: PlanRoomDetailEvent.OnUpdateFinanceGoal) {
+        val roomId = currentState.roomId
+        if (roomId.isBlank() || !currentState.isPremium) return
+        viewModelScope.launch {
+            val result = planRepository.updateRoomFinanceGoal(
+                roomId = roomId,
+                goalId = event.goalId,
+                request = com.yusufteker.planora.shared.api.UpdateRoomFinanceGoalRequest(
+                    name = event.name,
+                    targetAmount = event.targetAmount,
+                    currency = event.currency
+                )
+            )
+            if (result.isSuccess) {
+                setEffect(PlanRoomDetailEffect.ShowToast(getString(Res.string.room_finance_goal_updated_toast)))
+            } else {
+                setEffect(PlanRoomDetailEffect.ShowToast(result.exceptionOrNull()?.message ?: getString(Res.string.error_operation_failed)))
+            }
+        }
+    }
+
+    /**
+     * Deletes a shared finance purpose / goal from the current room.
+     */
+    private fun deleteFinanceGoal(goalId: String) {
+        val roomId = currentState.roomId
+        if (roomId.isBlank() || !currentState.isPremium) return
+        viewModelScope.launch {
+            val result = planRepository.deleteRoomFinanceGoal(roomId, goalId)
+            if (result.isSuccess) {
+                setEffect(PlanRoomDetailEffect.ShowToast(getString(Res.string.room_finance_goal_deleted_toast)))
+            } else {
+                setEffect(PlanRoomDetailEffect.ShowToast(result.exceptionOrNull()?.message ?: getString(Res.string.error_operation_failed)))
+            }
+        }
+    }
+
+    /**
+     * Creates a new shared finance item for the current Plan Room.
+     */
+    private fun createFinanceItem(event: PlanRoomDetailEvent.OnCreateFinanceItem) {
+        val roomId = currentState.roomId
+        if (roomId.isBlank() || !currentState.isPremium) return
+        viewModelScope.launch {
+            val result = planRepository.createRoomFinanceItem(
+                roomId = roomId,
+                request = com.yusufteker.planora.shared.api.CreateRoomFinanceItemRequest(
+                    category = event.category,
+                    title = event.title,
+                    quantity = event.quantity,
+                    unit = event.unit,
+                    estimatedValue = event.estimatedValue,
+                    currency = event.currency,
+                    note = event.note
+                )
+            )
+            if (result.isSuccess) {
+                setEffect(PlanRoomDetailEffect.ShowToast(getString(Res.string.room_finance_saved_toast)))
+            } else {
+                setEffect(PlanRoomDetailEffect.ShowToast(result.exceptionOrNull()?.message ?: getString(Res.string.error_operation_failed)))
+            }
+        }
+    }
+
+    /**
+     * Updates an existing shared finance item in the current Plan Room.
+     */
+    private fun updateFinanceItem(event: PlanRoomDetailEvent.OnUpdateFinanceItem) {
+        val roomId = currentState.roomId
+        if (roomId.isBlank() || !currentState.isPremium) return
+        viewModelScope.launch {
+            val result = planRepository.updateRoomFinanceItem(
+                roomId = roomId,
+                itemId = event.itemId,
+                request = com.yusufteker.planora.shared.api.UpdateRoomFinanceItemRequest(
+                    category = event.category,
+                    title = event.title,
+                    quantity = event.quantity,
+                    unit = event.unit,
+                    estimatedValue = event.estimatedValue,
+                    currency = event.currency,
+                    note = event.note
+                )
+            )
+            if (result.isSuccess) {
+                setEffect(PlanRoomDetailEffect.ShowToast(getString(Res.string.room_finance_updated_toast)))
+            } else {
+                setEffect(PlanRoomDetailEffect.ShowToast(result.exceptionOrNull()?.message ?: getString(Res.string.error_operation_failed)))
+            }
+        }
+    }
+
+    /**
+     * Adds an incremental quantity onto an existing finance item and updates its estimated total value.
+     */
+    private fun addToFinanceItem(event: PlanRoomDetailEvent.OnAddToFinanceItem) {
+        val roomId = currentState.roomId
+        if (roomId.isBlank() || !currentState.isPremium) return
+        val newQuantity = (event.item.quantity + event.addedQuantity).coerceAtLeast(0.0)
+        viewModelScope.launch {
+            val result = planRepository.updateRoomFinanceItem(
+                roomId = roomId,
+                itemId = event.item.id,
+                request = com.yusufteker.planora.shared.api.UpdateRoomFinanceItemRequest(
+                    category = event.item.category,
+                    title = event.item.title,
+                    quantity = newQuantity,
+                    unit = event.item.unit,
+                    estimatedValue = event.newEstimatedValue,
+                    currency = event.item.currency,
+                    note = event.note ?: event.item.note
+                )
+            )
+            if (result.isSuccess) {
+                setEffect(PlanRoomDetailEffect.ShowToast(getString(Res.string.room_finance_updated_toast)))
+            } else {
+                setEffect(PlanRoomDetailEffect.ShowToast(result.exceptionOrNull()?.message ?: getString(Res.string.error_operation_failed)))
+            }
+        }
+    }
+
+    /**
+     * Deletes a shared finance item from the current Plan Room.
+     */
+    private fun deleteFinanceItem(itemId: String) {
+        val roomId = currentState.roomId
+        if (roomId.isBlank() || !currentState.isPremium) return
+        viewModelScope.launch {
+            val result = planRepository.deleteRoomFinanceItem(roomId, itemId)
+            if (result.isSuccess) {
+                setEffect(PlanRoomDetailEffect.ShowToast(getString(Res.string.room_finance_deleted_toast)))
+            } else {
+                setEffect(PlanRoomDetailEffect.ShowToast(result.exceptionOrNull()?.message ?: getString(Res.string.error_operation_failed)))
+            }
         }
     }
 
@@ -260,6 +443,12 @@ class PlanRoomDetailViewModel(
             // Already observing this room, just refresh network data once
             viewModelScope.launch { planRepository.fetchRoomTasks(roomId) }
             viewModelScope.launch { planRepository.fetchMyRooms() }
+            if (currentState.isPremium) {
+                viewModelScope.launch {
+                    planRepository.fetchRoomFinanceGoals(roomId)
+                    planRepository.fetchRoomFinanceItems(roomId)
+                }
+            }
             return
         }
 
@@ -276,6 +465,29 @@ class PlanRoomDetailViewModel(
         }
         
         loadRoomJob = viewModelScope.launch {
+            // 0. Observe Premium status & Room Finance goals/items (offline-first)
+            launch {
+                sessionPreferences.isPremiumFlow.collect { isPremium ->
+                    setState { copy(isPremium = isPremium) }
+                    if (isPremium) {
+                        setState { copy(isFinanceLoading = true) }
+                        planRepository.fetchRoomFinanceGoals(roomId)
+                        planRepository.fetchRoomFinanceItems(roomId)
+                        setState { copy(isFinanceLoading = false) }
+                    }
+                }
+            }
+            launch {
+                planRepository.observeRoomFinanceGoals(roomId).collect { goals ->
+                    setState { copy(financeGoals = goals) }
+                }
+            }
+            launch {
+                planRepository.observeRoomFinanceItems(roomId).collect { items ->
+                    setState { copy(financeItems = items) }
+                }
+            }
+
             // 1. Observe all rooms to get this room's details (name, members)
             launch {
                 planRepository.observeAllPlanRooms().collect { rooms ->

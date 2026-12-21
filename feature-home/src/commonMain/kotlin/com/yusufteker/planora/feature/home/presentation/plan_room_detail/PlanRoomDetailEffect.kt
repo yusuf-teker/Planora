@@ -10,4 +10,5 @@ sealed interface PlanRoomDetailEffect : com.yusufteker.planora.core.base.UiEffec
     data class NavigateToEventDetail(val eventId: String) : PlanRoomDetailEffect
     data class NavigateToEventEditor(val eventId: String) : PlanRoomDetailEffect
     data class NavigateToNoteEditor(val noteId: String) : PlanRoomDetailEffect
+    object NavigateToPremium : PlanRoomDetailEffect
 }

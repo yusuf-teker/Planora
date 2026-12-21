@@ -167,5 +167,100 @@ class PlanApi(private val httpClient: HttpClient) {
     suspend fun deleteAccount() {
         httpClient.delete("users/me")
     }
+
+    // --- ROOM FINANCE ENDPOINTS (PREMIUM) ---
+
+    /**
+     * Fetches all shared finance / savings items belonging to the specified room.
+     *
+     * @param roomId Target Plan Room ID.
+     * @return List of [com.yusufteker.planora.shared.api.RoomFinanceItemDto] records.
+     */
+    suspend fun getRoomFinanceItems(roomId: String): List<com.yusufteker.planora.shared.api.RoomFinanceItemDto> {
+        return httpClient.get("rooms/$roomId/finance").body()
+    }
+
+    /**
+     * Creates a new shared finance / savings item in the specified room.
+     *
+     * @param roomId Target Plan Room ID.
+     * @param request Item details including category, title, quantity, unit, and estimated value.
+     * @return Created [com.yusufteker.planora.shared.api.RoomFinanceItemDto] from the server.
+     */
+    suspend fun createRoomFinanceItem(
+        roomId: String,
+        request: com.yusufteker.planora.shared.api.CreateRoomFinanceItemRequest
+    ): com.yusufteker.planora.shared.api.RoomFinanceItemDto {
+        return httpClient.post("rooms/$roomId/finance") {
+            setBody(request)
+        }.body()
+    }
+
+    /**
+     * Updates an existing shared finance / savings item in the specified room.
+     *
+     * @param roomId Target Plan Room ID.
+     * @param itemId Target finance item ID.
+     * @param request Updated item details.
+     * @return Updated [com.yusufteker.planora.shared.api.RoomFinanceItemDto] from the server.
+     */
+    suspend fun updateRoomFinanceItem(
+        roomId: String,
+        itemId: String,
+        request: com.yusufteker.planora.shared.api.UpdateRoomFinanceItemRequest
+    ): com.yusufteker.planora.shared.api.RoomFinanceItemDto {
+        return httpClient.put("rooms/$roomId/finance/$itemId") {
+            setBody(request)
+        }.body()
+    }
+
+    /**
+     * Deletes a shared finance / savings item from the specified room.
+     *
+     * @param roomId Target Plan Room ID.
+     * @param itemId Target finance item ID.
+     */
+    suspend fun deleteRoomFinanceItem(roomId: String, itemId: String) {
+        httpClient.delete("rooms/$roomId/finance/$itemId")
+    }
+
+    /**
+     * Fetches all shared finance purposes / goals for the specified room.
+     */
+    suspend fun getRoomFinanceGoals(roomId: String): List<com.yusufteker.planora.shared.api.RoomFinanceGoalDto> {
+        return httpClient.get("rooms/$roomId/finance/goals").body()
+    }
+
+    /**
+     * Creates a new shared finance purpose / goal in the specified room.
+     */
+    suspend fun createRoomFinanceGoal(
+        roomId: String,
+        request: com.yusufteker.planora.shared.api.CreateRoomFinanceGoalRequest
+    ): com.yusufteker.planora.shared.api.RoomFinanceGoalDto {
+        return httpClient.post("rooms/$roomId/finance/goals") {
+            setBody(request)
+        }.body()
+    }
+
+    /**
+     * Updates an existing shared finance purpose / goal in the specified room.
+     */
+    suspend fun updateRoomFinanceGoal(
+        roomId: String,
+        goalId: String,
+        request: com.yusufteker.planora.shared.api.UpdateRoomFinanceGoalRequest
+    ): com.yusufteker.planora.shared.api.RoomFinanceGoalDto {
+        return httpClient.put("rooms/$roomId/finance/goals/$goalId") {
+            setBody(request)
+        }.body()
+    }
+
+    /**
+     * Deletes a shared finance purpose / goal from the specified room.
+     */
+    suspend fun deleteRoomFinanceGoal(roomId: String, goalId: String) {
+        httpClient.delete("rooms/$roomId/finance/goals/$goalId")
+    }
 }
 

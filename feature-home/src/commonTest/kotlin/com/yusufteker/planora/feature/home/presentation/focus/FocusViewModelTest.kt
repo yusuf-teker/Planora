@@ -60,6 +60,9 @@ private class FakePlanRepository : PlanRepository {
     override suspend fun leaveRoom(roomId: String): Result<Unit> = Result.success(Unit)
     override suspend fun removeMemberFromRoom(roomId: String, targetUserId: Int): Result<Unit> = Result.success(Unit)
     override suspend fun uploadRoomImage(roomId: String, imageBytes: ByteArray): Result<String> = Result.success("")
+    override suspend fun uploadEventPhoto(taskId: String, imageBytes: ByteArray): Result<com.yusufteker.planora.shared.api.EventPhotoResponse> =
+        Result.success(com.yusufteker.planora.shared.api.EventPhotoResponse("", 1, "User", 1000L))
+    override suspend fun deleteEventPhoto(taskId: String): Result<Unit> = Result.success(Unit)
     override fun observeAllPlanRooms(): Flow<List<PlanRoomDto>> = emptyFlow()
     override suspend fun fetchAccessibleUsers(): Result<Unit> = Result.success(Unit)
     override fun observeAccessibleUsers(): Flow<List<com.yusufteker.planora.core.database.CalendarAccessEntity>> = emptyFlow()
@@ -69,6 +72,16 @@ private class FakePlanRepository : PlanRepository {
     override suspend fun restoreDeletedTask(taskId: String): Result<Unit> = Result.success(Unit)
     override suspend fun permanentlyDeleteTask(taskId: String): Result<Unit> = Result.success(Unit)
     override suspend fun clearAllDeletedTasks(): Result<Unit> = Result.success(Unit)
+    override fun observeRoomFinanceItems(roomId: String): Flow<List<com.yusufteker.planora.shared.api.RoomFinanceItemDto>> = emptyFlow()
+    override suspend fun fetchRoomFinanceItems(roomId: String): Result<Unit> = Result.success(Unit)
+    override suspend fun createRoomFinanceItem(roomId: String, request: com.yusufteker.planora.shared.api.CreateRoomFinanceItemRequest): Result<com.yusufteker.planora.shared.api.RoomFinanceItemDto> = Result.failure(UnsupportedOperationException())
+    override suspend fun updateRoomFinanceItem(roomId: String, itemId: String, request: com.yusufteker.planora.shared.api.UpdateRoomFinanceItemRequest): Result<com.yusufteker.planora.shared.api.RoomFinanceItemDto> = Result.failure(UnsupportedOperationException())
+    override suspend fun deleteRoomFinanceItem(roomId: String, itemId: String): Result<Unit> = Result.success(Unit)
+    override fun observeRoomFinanceGoals(roomId: String): Flow<List<com.yusufteker.planora.shared.api.RoomFinanceGoalDto>> = emptyFlow()
+    override suspend fun fetchRoomFinanceGoals(roomId: String): Result<Unit> = Result.success(Unit)
+    override suspend fun createRoomFinanceGoal(roomId: String, request: com.yusufteker.planora.shared.api.CreateRoomFinanceGoalRequest): Result<com.yusufteker.planora.shared.api.RoomFinanceGoalDto> = Result.failure(UnsupportedOperationException())
+    override suspend fun updateRoomFinanceGoal(roomId: String, goalId: String, request: com.yusufteker.planora.shared.api.UpdateRoomFinanceGoalRequest): Result<com.yusufteker.planora.shared.api.RoomFinanceGoalDto> = Result.failure(UnsupportedOperationException())
+    override suspend fun deleteRoomFinanceGoal(roomId: String, goalId: String): Result<Unit> = Result.success(Unit)
 }
 
 /**

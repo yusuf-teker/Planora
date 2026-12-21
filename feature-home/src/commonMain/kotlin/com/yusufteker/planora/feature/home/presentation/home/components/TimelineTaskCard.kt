@@ -8,8 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,9 +40,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -85,7 +86,6 @@ import planora.core.generated.resources.timeline_type_task
  * @param onClick Card click callback.
  * @param onToggleStatus Optional callback invoked when the user taps a Task's completion checkbox.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TimelineTaskCard(
     modifier: Modifier = Modifier,
@@ -238,159 +238,163 @@ fun TimelineTaskCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // Metadata row: Localized Type Badge + Due Time (for Tasks) + Multi-day / Date / Room / Photo / Sync
+                // Metadata row: Localized Type Badge + Due Time (for Tasks) + Multi-day / Date / Room / Photo + Inline Tags + Sync
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.weight(1f, fill = false)
+                    val typeLabel = when (task.type) {
+                        TaskType.EVENT -> stringResource(Res.string.timeline_type_event)
+                        TaskType.TASK -> stringResource(Res.string.timeline_type_task)
+                        TaskType.NOTE, TaskType.FOLDER -> stringResource(Res.string.timeline_type_note)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = typeColor.copy(alpha = if (isCompleted) 0.08f else 0.12f)
                     ) {
-                        val typeLabel = when (task.type) {
-                            TaskType.EVENT -> stringResource(Res.string.timeline_type_event)
-                            TaskType.TASK -> stringResource(Res.string.timeline_type_task)
-                            TaskType.NOTE, TaskType.FOLDER -> stringResource(Res.string.timeline_type_note)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            if (task.type == TaskType.EVENT) {
+                                Icon(
+                                    imageVector = Icons.Default.Event,
+                                    contentDescription = null,
+                                    tint = typeColor,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                            }
+                            Text(
+                                text = typeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isCompleted) typeColor.copy(alpha = 0.7f) else typeColor
+                            )
                         }
+                    }
+
+                    if (task.type == TaskType.TASK && !task.isAllDay) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Schedule,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = formatTime(primaryTime),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (isMultiDay && endDateStr != null) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = typeColor.copy(alpha = if (isCompleted) 0.08f else 0.12f)
+                            color = typeColor.copy(alpha = 0.1f)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            Text(
+                                text = "$startDateStr - $endDateStr",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = typeColor,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    if (isCompleted) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = PlanoraColors.TaskColor.copy(alpha = 0.12f)
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.task_status_completed_upper),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = PlanoraColors.TaskColor,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    if (showDate) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                        ) {
+                            Text(
+                                text = formatShortDate(primaryTime),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    if (task.sharedRoomIds.isNotEmpty()) {
+                        if (!roomImageUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = getOptimizedCloudinaryUrl(roomImageUrl),
+                                contentDescription = roomName,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                                contentScale = ContentScale.Crop
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.tertiaryContainer),
+                                contentAlignment = Alignment.Center
                             ) {
-                                if (task.type == TaskType.EVENT) {
+                                if (!roomName.isNullOrBlank()) {
+                                    Text(
+                                        text = roomName.take(1).uppercase(),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                } else {
                                     Icon(
-                                        imageVector = Icons.Default.Event,
+                                        imageVector = Icons.Default.Group,
                                         contentDescription = null,
-                                        tint = typeColor,
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
                                         modifier = Modifier.size(11.dp)
                                     )
                                 }
-                                Text(
-                                    text = typeLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isCompleted) typeColor.copy(alpha = 0.7f) else typeColor
-                                )
                             }
                         }
+                    }
 
-                        if (task.type == TaskType.TASK && !task.isAllDay) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Schedule,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = formatTime(primaryTime),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                    if (!eventDetails?.photoUrl.isNullOrBlank()) {
+                        Icon(
+                            imageVector = Icons.Default.PhotoCamera,
+                            contentDescription = null,
+                            tint = PlanoraColors.EventColor.copy(alpha = 0.8f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
 
-                        if (isMultiDay && endDateStr != null) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = typeColor.copy(alpha = 0.1f)
-                            ) {
-                                Text(
-                                    text = "$startDateStr - $endDateStr",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = typeColor,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-
-                        if (isCompleted) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = PlanoraColors.TaskColor.copy(alpha = 0.12f)
-                            ) {
-                                Text(
-                                    text = stringResource(Res.string.task_status_completed_upper),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = PlanoraColors.TaskColor,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-
-                        if (showDate) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
-                            ) {
-                                Text(
-                                    text = formatShortDate(primaryTime),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-
-                        if (task.sharedRoomIds.isNotEmpty()) {
-                            if (!roomImageUrl.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = getOptimizedCloudinaryUrl(roomImageUrl),
-                                    contentDescription = roomName,
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                                    contentScale = ContentScale.Crop
-                                )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.tertiaryContainer),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (!roomName.isNullOrBlank()) {
-                                        Text(
-                                            text = roomName.take(1).uppercase(),
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Default.Group,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                            modifier = Modifier.size(11.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (!eventDetails?.photoUrl.isNullOrBlank()) {
-                            Icon(
-                                imageVector = Icons.Default.PhotoCamera,
-                                contentDescription = null,
-                                tint = PlanoraColors.EventColor.copy(alpha = 0.8f),
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
+                    if (task.tags.isNotEmpty()) {
+                        SingleLineFittingTagsRow(
+                            tags = task.tags,
+                            typeColor = typeColor,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
 
                     if (!task.isSynced) {
@@ -446,26 +450,6 @@ fun TimelineTaskCard(
                     )
                 }
 
-                // Tags
-                if (task.tags.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        task.tags.forEach { tag ->
-                            Text(
-                                text = "#$tag",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                color = typeColor.copy(alpha = 0.9f),
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier
-                                    .background(typeColor.copy(alpha = 0.08f), RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-
                 // Participant Avatars
                 val participantsList = task.participants
                 val isShared = task.participants.size > 1 || task.sharedRoomIds.isNotEmpty()
@@ -518,6 +502,82 @@ fun TimelineTaskCard(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Renders tag chips horizontally on a single line, placing only as many tags as completely fit
+ * within the available width without wrapping or clipping partial chips.
+ *
+ * @param tags Ordered list of tag names (without leading `#`).
+ * @param typeColor Accent color used for tag text and subtle chip background.
+ * @param modifier External layout modifier (typically `Modifier.weight(1f)` inside a metadata `Row`).
+ */
+@Composable
+private fun SingleLineFittingTagsRow(
+    tags: List<String>,
+    typeColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Layout(
+        modifier = modifier,
+        content = {
+            tags.forEach { tag ->
+                Text(
+                    text = "#$tag",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = typeColor.copy(alpha = 0.9f),
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .background(typeColor.copy(alpha = 0.08f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
+        }
+    ) { measurables, constraints ->
+        val maxWidth = constraints.maxWidth
+        val minTagWidthPx = 24.dp.roundToPx()
+        if (maxWidth < minTagWidthPx || measurables.isEmpty()) {
+            return@Layout layout(0, 0) {}
+        }
+
+        val spacingPx = 4.dp.roundToPx()
+        val childConstraints = Constraints(
+            minWidth = 0,
+            maxWidth = maxWidth,
+            minHeight = 0,
+            maxHeight = constraints.maxHeight
+        )
+
+        val placed = mutableListOf<Placeable>()
+        var usedWidth = 0
+        var maxHeight = 0
+
+        for (measurable in measurables) {
+            val placeable = measurable.measure(childConstraints)
+            val neededWidth = if (placed.isEmpty()) placeable.width else spacingPx + placeable.width
+            if (usedWidth + neededWidth <= maxWidth) {
+                placed.add(placeable)
+                usedWidth += neededWidth
+                if (placeable.height > maxHeight) {
+                    maxHeight = placeable.height
+                }
+            } else {
+                break
+            }
+        }
+
+        layout(width = usedWidth.coerceAtMost(maxWidth), height = maxHeight) {
+            var x = 0
+            placed.forEach { placeable ->
+                val y = (maxHeight - placeable.height) / 2
+                placeable.placeRelative(x = x, y = y)
+                x += placeable.width + spacingPx
             }
         }
     }

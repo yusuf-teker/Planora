@@ -29,6 +29,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import com.yusufteker.planora.core.ui.components.getOptimizedCloudinaryUrl
+import com.yusufteker.planora.core.ui.components.getOptimizedEventPhotoUrl
 import com.yusufteker.planora.core.utils.formatTime
 import com.yusufteker.planora.feature.home.presentation.components.EmptyStateComponent
 import com.yusufteker.planora.shared.api.ItemDetails
@@ -132,7 +133,7 @@ fun RoomPhotoTimelineComponent(
                     contentAlignment = Alignment.Center
                 ) {
                     AsyncImage(
-                        model = getOptimizedCloudinaryUrl(photoUrl),
+                        model = getOptimizedEventPhotoUrl(photoUrl, maxWidth = 1080),
                         contentDescription = selectedEvent.title,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -358,7 +359,7 @@ private fun RoomPhotoTimelineCard(
                     .clickable(onClick = onPhotoClick)
             ) {
                 AsyncImage(
-                    model = getOptimizedCloudinaryUrl(photoUrl),
+                    model = getOptimizedEventPhotoUrl(photoUrl, maxWidth = 800),
                     contentDescription = event.title,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop

@@ -108,5 +108,91 @@ interface PlanRepository {
      * @return [Result] indicating success or failure.
      */
     suspend fun clearAllDeletedTasks(): Result<Unit>
+
+    // --- ROOM FINANCE (PREMIUM, OFFLINE-FIRST) ---
+
+    /**
+     * Observes all shared finance / savings items for a given Plan Room from local SQLDelight.
+     *
+     * @param roomId Target Plan Room ID.
+     * @return Reactive [Flow] of [com.yusufteker.planora.shared.api.RoomFinanceItemDto] list.
+     */
+    fun observeRoomFinanceItems(roomId: String): Flow<List<com.yusufteker.planora.shared.api.RoomFinanceItemDto>>
+
+    /**
+     * Refreshes shared finance items for the given Plan Room from the backend and caches them locally,
+     * preserving any unsynced local changes.
+     *
+     * @param roomId Target Plan Room ID.
+     * @return [Result] indicating success or failure.
+     */
+    suspend fun fetchRoomFinanceItems(roomId: String): Result<Unit>
+
+    /**
+     * Creates a shared finance item locally first (offline-first with `isSynced = 0`) and syncs it to the server.
+     *
+     * @param roomId Target Plan Room ID.
+     * @param request Item payload to create.
+     * @return [Result] containing the created [com.yusufteker.planora.shared.api.RoomFinanceItemDto].
+     */
+    suspend fun createRoomFinanceItem(
+        roomId: String,
+        request: com.yusufteker.planora.shared.api.CreateRoomFinanceItemRequest
+    ): Result<com.yusufteker.planora.shared.api.RoomFinanceItemDto>
+
+    /**
+     * Updates an existing shared finance item locally first and syncs the change to the server.
+     *
+     * @param roomId Target Plan Room ID.
+     * @param itemId Target finance item ID.
+     * @param request Updated item payload.
+     * @return [Result] containing the updated [com.yusufteker.planora.shared.api.RoomFinanceItemDto].
+     */
+    suspend fun updateRoomFinanceItem(
+        roomId: String,
+        itemId: String,
+        request: com.yusufteker.planora.shared.api.UpdateRoomFinanceItemRequest
+    ): Result<com.yusufteker.planora.shared.api.RoomFinanceItemDto>
+
+    /**
+     * Deletes a shared finance item locally and from the backend.
+     *
+     * @param roomId Target Plan Room ID.
+     * @param itemId Target finance item ID.
+     * @return [Result] indicating success or failure.
+     */
+    suspend fun deleteRoomFinanceItem(roomId: String, itemId: String): Result<Unit>
+
+    /**
+     * Observes all shared finance purposes / goals for a given Plan Room from local SQLDelight.
+     */
+    fun observeRoomFinanceGoals(roomId: String): Flow<List<com.yusufteker.planora.shared.api.RoomFinanceGoalDto>>
+
+    /**
+     * Refreshes shared finance purposes / goals for the given Plan Room from the backend.
+     */
+    suspend fun fetchRoomFinanceGoals(roomId: String): Result<Unit>
+
+    /**
+     * Creates a new shared finance purpose / goal locally first and syncs to the server.
+     */
+    suspend fun createRoomFinanceGoal(
+        roomId: String,
+        request: com.yusufteker.planora.shared.api.CreateRoomFinanceGoalRequest
+    ): Result<com.yusufteker.planora.shared.api.RoomFinanceGoalDto>
+
+    /**
+     * Updates an existing shared finance purpose / goal locally first and syncs to the server.
+     */
+    suspend fun updateRoomFinanceGoal(
+        roomId: String,
+        goalId: String,
+        request: com.yusufteker.planora.shared.api.UpdateRoomFinanceGoalRequest
+    ): Result<com.yusufteker.planora.shared.api.RoomFinanceGoalDto>
+
+    /**
+     * Deletes a shared finance purpose / goal locally and from the backend.
+     */
+    suspend fun deleteRoomFinanceGoal(roomId: String, goalId: String): Result<Unit>
 }
 

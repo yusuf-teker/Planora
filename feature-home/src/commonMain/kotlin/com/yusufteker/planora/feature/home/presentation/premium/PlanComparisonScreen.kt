@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
@@ -134,6 +135,13 @@ fun PlanComparisonScreen(
             titleRes = Res.string.comparison_feature_quick_add_title,
             freeTextRes = Res.string.comparison_feature_quick_add_free,
             proTextRes = Res.string.comparison_feature_quick_add_pro
+        ),
+        ComparisonFeatureItem(
+            icon = Icons.Default.AccountBalanceWallet,
+            titleRes = Res.string.comparison_feature_room_finance_title,
+            freeTextRes = Res.string.comparison_feature_room_finance_free,
+            proTextRes = Res.string.comparison_feature_room_finance_pro,
+            isFreeSupported = false
         )
     )
 

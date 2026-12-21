@@ -14,6 +14,8 @@ import java.io.ByteArrayOutputStream
 
 @Composable
 actual fun rememberAppImagePickerLauncher(
+    maxDimension: Int,
+    compressionQuality: Int,
     onResult: (ByteArray?) -> Unit
 ): AppImagePickerLauncher {
     val context = LocalContext.current
@@ -28,17 +30,21 @@ actual fun rememberAppImagePickerLauncher(
                 if (originalBytes != null) {
                     val bitmap = BitmapFactory.decodeByteArray(originalBytes, 0, originalBytes.size)
                     if (bitmap != null) {
-                        val maxDim = 800
+                        val maxDim = maxDimension.coerceAtLeast(1)
                         val scaledBitmap = if (bitmap.width > maxDim || bitmap.height > maxDim) {
                             val ratio = bitmap.width.toFloat() / bitmap.height.toFloat()
-                            val newW = if (ratio > 1) maxDim else (maxDim * ratio).toInt()
-                            val newH = if (ratio > 1) (maxDim / ratio).toInt() else maxDim
+                            val newW = if (ratio > 1) maxDim else (maxDim * ratio).toInt().coerceAtLeast(1)
+                            val newH = if (ratio > 1) (maxDim / ratio).toInt().coerceAtLeast(1) else maxDim
                             Bitmap.createScaledBitmap(bitmap, newW, newH, true)
                         } else {
                             bitmap
                         }
                         val baos = ByteArrayOutputStream()
-                        scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 80, baos)
+                        scaledBitmap.compress(
+                            Bitmap.CompressFormat.JPEG,
+                            compressionQuality.coerceIn(1, 100),
+                            baos
+                        )
                         onResult(baos.toByteArray())
                     } else {
                         onResult(originalBytes)

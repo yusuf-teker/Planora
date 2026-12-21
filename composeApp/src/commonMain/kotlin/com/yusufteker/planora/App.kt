@@ -443,7 +443,8 @@ fun App(initialScreen: Screen? = null) {
                             onNavigateToTaskEditor = { taskId -> navigator.navigate(Screen.TaskDetail(taskId = taskId, planRoomId = screen.roomId)) },
                             onNavigateToEventDetail = { eventId -> navigator.navigate(Screen.EventDetail(eventId = eventId, planRoomId = screen.roomId)) },
                             onNavigateToEventEditor = { eventId -> navigator.navigate(Screen.EventEditor(eventId = eventId, planRoomId = screen.roomId)) },
-                            onNavigateToNoteEditor = { noteId -> navigator.navigate(Screen.NoteEditor(noteId = noteId, planRoomId = screen.roomId)) }
+                            onNavigateToNoteEditor = { noteId -> navigator.navigate(Screen.NoteEditor(noteId = noteId, planRoomId = screen.roomId)) },
+                            onNavigateToPremium = { navigator.navigate(Screen.Premium) }
                         )
                     }
 

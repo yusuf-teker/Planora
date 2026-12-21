@@ -48,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.yusufteker.planora.core.ui.components.GradientText
 import com.yusufteker.planora.core.ui.components.getOptimizedCloudinaryUrl
+import com.yusufteker.planora.core.ui.components.getOptimizedEventPhotoUrl
 import com.yusufteker.planora.core.utils.formatShortDate
 import com.yusufteker.planora.core.utils.formatTime
 import com.yusufteker.planora.core.utils.getCurrentTimeMs
@@ -87,6 +88,8 @@ fun EventDetailScreen(
     var showFullScreenPhoto by remember { mutableStateOf(false) }
 
     val eventPhotoPickerLauncher = rememberAppImagePickerLauncher(
+        maxDimension = 1080,
+        compressionQuality = 84,
         onResult = { bytes ->
             if (bytes != null) {
                 viewModel.onEvent(EventDetailEvent.OnEventPhotoSelected(bytes))
@@ -720,7 +723,7 @@ fun EventDetailScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     AsyncImage(
-                                        model = getOptimizedCloudinaryUrl(state.photoUrl!!),
+                                        model = getOptimizedEventPhotoUrl(state.photoUrl!!, maxWidth = 800),
                                         contentDescription = state.title,
                                         modifier = Modifier.fillMaxSize(),
                                         contentScale = ContentScale.Crop
@@ -1192,7 +1195,7 @@ fun EventDetailScreen(
                 contentAlignment = Alignment.Center
             ) {
                 AsyncImage(
-                    model = getOptimizedCloudinaryUrl(state.photoUrl!!),
+                    model = getOptimizedEventPhotoUrl(state.photoUrl!!, maxWidth = 1080),
                     contentDescription = state.title,
                     modifier = Modifier
                         .fillMaxWidth()

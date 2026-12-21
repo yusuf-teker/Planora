@@ -536,6 +536,7 @@
 
     <!-- Home Filters & Timeline -->
     <string name="filter_title">Filters</string>
+    <string name="filter_item_type_title">Item Type</string>
     <string name="filter_show_only_next_recurring_title">Upcoming Recurrences Only</string>
     <string name="filter_show_only_next_recurring_desc">Keep your list clean by displaying only the next upcoming instance of recurring tasks.</string>
     <string name="filter_show_completed_title">Show Completed</string>
@@ -1118,4 +1119,55 @@
     <string name="timeline_near_clear_title">Nothing in the next 30 days</string>
     <string name="timeline_near_clear_subtitle">Next plan is %1$s</string>
     <string name="timeline_items_count">%1$d items</string>
+
+    <!-- Shared Room Finance / Savings (Premium) -->
+    <string name="tab_finance">Finance</string>
+    <string name="room_finance_estimated_total">Estimated Total</string>
+    <string name="room_finance_add_item">Add</string>
+    <string name="room_finance_empty_title">No Shared Assets Yet</string>
+    <string name="room_finance_empty_desc">Track shared savings by purpose — like 36 BIM shares for Investment or 200 USD for Vacation — with estimated total values.</string>
+    <string name="room_finance_pro_badge">PLANORA PRO</string>
+    <string name="room_finance_premium_title">Shared Room Finance &amp; Savings</string>
+    <string name="room_finance_premium_desc">Track shared investments, vacation funds, stocks, currencies, and estimated totals together in your room. Exclusive to Planora Premium.</string>
+    <string name="room_finance_upgrade_cta">Upgrade to Planora Premium</string>
+    <string name="room_finance_add_sheet_title">Add Asset / Saving</string>
+    <string name="room_finance_category_investment">Investment</string>
+    <string name="room_finance_category_vacation">Vacation</string>
+    <string name="room_finance_category_savings">Savings</string>
+    <string name="room_finance_unit_pcs">pcs</string>
+    <string name="room_finance_category_label">Purpose / Category</string>
+    <string name="room_finance_category_placeholder">e.g. Investment, Vacation</string>
+    <string name="room_finance_title_label">Asset Name</string>
+    <string name="room_finance_title_placeholder">e.g. BIM Stock, USD, Gold</string>
+    <string name="room_finance_quantity_label">Quantity</string>
+    <string name="room_finance_unit_label">Unit</string>
+    <string name="room_finance_estimated_value_label">Estimated Total Value</string>
+    <string name="room_finance_note_label">Note (Optional)</string>
+    <string name="room_finance_mode_add_more">Add More</string>
+    <string name="room_finance_mode_edit">Edit</string>
+    <string name="room_finance_added_quantity_label">Quantity to Add (%1$s)</string>
+    <string name="room_finance_new_estimated_label">Updated Estimated Total (%1$s)</string>
+    <string name="room_finance_add_and_update_cta">Add &amp; Update</string>
+    <string name="room_finance_delete_confirm_title">Delete Asset</string>
+    <string name="room_finance_delete_confirm_desc">Are you sure you want to delete "%1$s" from this room?</string>
+    <string name="room_finance_saved_toast">Asset added</string>
+    <string name="room_finance_updated_toast">Asset updated</string>
+    <string name="room_finance_deleted_toast">Asset deleted</string>
+    <string name="room_finance_add_goal">New Purpose</string>
+    <string name="room_finance_new_goal_title">New Purpose / Goal</string>
+    <string name="room_finance_edit_goal_title">Edit Purpose / Goal</string>
+    <string name="room_finance_goal_target_label">Target Amount (Optional)</string>
+    <string name="room_finance_goal_target_placeholder">e.g. 50000</string>
+    <string name="room_finance_goal_empty_items_hint">Add first asset to this purpose</string>
+    <string name="room_finance_select_or_create_goal_hint">Create a purpose first using the + button above.</string>
+    <string name="room_finance_delete_goal_confirm_title">Delete Purpose</string>
+    <string name="room_finance_delete_goal_confirm_desc">Are you sure you want to delete the "%1$s" purpose?</string>
+    <string name="room_finance_goal_saved_toast">Purpose added</string>
+    <string name="room_finance_goal_updated_toast">Purpose updated</string>
+    <string name="room_finance_goal_deleted_toast">Purpose deleted</string>
+
+    <!-- Plan Comparison: Shared Room Finance -->
+    <string name="comparison_feature_room_finance_title">Shared Room Finance &amp; Savings</string>
+    <string name="comparison_feature_room_finance_free">Not available</string>
+    <string name="comparison_feature_room_finance_pro">Full access — PRO only</string>
 </resources>

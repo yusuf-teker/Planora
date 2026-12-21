@@ -264,6 +264,11 @@ open class FakePlanRepository : PlanRepository {
 
     override suspend fun uploadRoomImage(roomId: String, imageBytes: ByteArray): Result<String> = Result.success("https://planora.mock/image.png")
 
+    override suspend fun uploadEventPhoto(taskId: String, imageBytes: ByteArray): Result<com.yusufteker.planora.shared.api.EventPhotoResponse> =
+        Result.success(com.yusufteker.planora.shared.api.EventPhotoResponse("https://planora.mock/event.jpg", 1, "User", 1000L))
+
+    override suspend fun deleteEventPhoto(taskId: String): Result<Unit> = Result.success(Unit)
+
     override fun observeAllPlanRooms(): Flow<List<PlanRoomDto>> = _roomsFlow.asStateFlow()
 
     // ==========================================
@@ -288,4 +293,113 @@ open class FakePlanRepository : PlanRepository {
     override suspend fun permanentlyDeleteTask(taskId: String): Result<Unit> = Result.success(Unit)
 
     override suspend fun clearAllDeletedTasks(): Result<Unit> = Result.success(Unit)
+
+    // ==========================================
+    // ROOM FINANCE (PREMIUM)
+    // ==========================================
+
+    private val financeItemsFlow = MutableStateFlow<List<com.yusufteker.planora.shared.api.RoomFinanceItemDto>>(emptyList())
+
+    override fun observeRoomFinanceItems(roomId: String): Flow<List<com.yusufteker.planora.shared.api.RoomFinanceItemDto>> =
+        financeItemsFlow.map { items -> items.filter { it.roomId == roomId } }
+
+    override suspend fun fetchRoomFinanceItems(roomId: String): Result<Unit> = Result.success(Unit)
+
+    override suspend fun createRoomFinanceItem(
+        roomId: String,
+        request: com.yusufteker.planora.shared.api.CreateRoomFinanceItemRequest
+    ): Result<com.yusufteker.planora.shared.api.RoomFinanceItemDto> {
+        val dto = com.yusufteker.planora.shared.api.RoomFinanceItemDto(
+            id = "fin_${financeItemsFlow.value.size + 1}",
+            roomId = roomId,
+            category = request.category,
+            title = request.title,
+            quantity = request.quantity,
+            unit = request.unit,
+            estimatedValue = request.estimatedValue,
+            currency = request.currency,
+            note = request.note,
+            createdBy = 1,
+            updatedBy = 1,
+            createdAt = 1000L,
+            updatedAt = 1000L,
+            isSynced = true
+        )
+        financeItemsFlow.value = financeItemsFlow.value + dto
+        return Result.success(dto)
+    }
+
+    override suspend fun updateRoomFinanceItem(
+        roomId: String,
+        itemId: String,
+        request: com.yusufteker.planora.shared.api.UpdateRoomFinanceItemRequest
+    ): Result<com.yusufteker.planora.shared.api.RoomFinanceItemDto> {
+        val existing = financeItemsFlow.value.firstOrNull { it.id == itemId }
+            ?: return Result.failure(NoSuchElementException("Item not found"))
+        val updated = existing.copy(
+            category = request.category,
+            title = request.title,
+            quantity = request.quantity,
+            unit = request.unit,
+            estimatedValue = request.estimatedValue,
+            currency = request.currency,
+            note = request.note,
+            updatedAt = existing.updatedAt + 1L
+        )
+        financeItemsFlow.value = financeItemsFlow.value.map { if (it.id == itemId) updated else it }
+        return Result.success(updated)
+    }
+
+    override suspend fun deleteRoomFinanceItem(roomId: String, itemId: String): Result<Unit> {
+        financeItemsFlow.value = financeItemsFlow.value.filterNot { it.id == itemId }
+        return Result.success(Unit)
+    }
+
+    private val financeGoalsFlow = MutableStateFlow<List<com.yusufteker.planora.shared.api.RoomFinanceGoalDto>>(emptyList())
+
+    override fun observeRoomFinanceGoals(roomId: String): Flow<List<com.yusufteker.planora.shared.api.RoomFinanceGoalDto>> =
+        financeGoalsFlow.map { goals -> goals.filter { it.roomId == roomId } }
+
+    override suspend fun fetchRoomFinanceGoals(roomId: String): Result<Unit> = Result.success(Unit)
+
+    override suspend fun createRoomFinanceGoal(
+        roomId: String,
+        request: com.yusufteker.planora.shared.api.CreateRoomFinanceGoalRequest
+    ): Result<com.yusufteker.planora.shared.api.RoomFinanceGoalDto> {
+        val dto = com.yusufteker.planora.shared.api.RoomFinanceGoalDto(
+            id = "goal_${financeGoalsFlow.value.size + 1}",
+            roomId = roomId,
+            name = request.name,
+            targetAmount = request.targetAmount,
+            currency = request.currency,
+            createdBy = 1,
+            createdAt = 1000L,
+            updatedAt = 1000L,
+            isSynced = true
+        )
+        financeGoalsFlow.value = financeGoalsFlow.value + dto
+        return Result.success(dto)
+    }
+
+    override suspend fun updateRoomFinanceGoal(
+        roomId: String,
+        goalId: String,
+        request: com.yusufteker.planora.shared.api.UpdateRoomFinanceGoalRequest
+    ): Result<com.yusufteker.planora.shared.api.RoomFinanceGoalDto> {
+        val existing = financeGoalsFlow.value.firstOrNull { it.id == goalId }
+            ?: return Result.failure(NoSuchElementException("Goal not found"))
+        val updated = existing.copy(
+            name = request.name,
+            targetAmount = request.targetAmount,
+            currency = request.currency,
+            updatedAt = existing.updatedAt + 1L
+        )
+        financeGoalsFlow.value = financeGoalsFlow.value.map { if (it.id == goalId) updated else it }
+        return Result.success(updated)
+    }
+
+    override suspend fun deleteRoomFinanceGoal(roomId: String, goalId: String): Result<Unit> {
+        financeGoalsFlow.value = financeGoalsFlow.value.filterNot { it.id == goalId }
+        return Result.success(Unit)
+    }
 }

@@ -13,14 +13,20 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -59,6 +65,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.foundation.lazy.LazyRow
 import com.yusufteker.planora.feature.home.presentation.plan_room_detail.components.FeedTimelineComponent
+import com.yusufteker.planora.feature.home.presentation.plan_room_detail.components.RoomFinanceComponent
 import com.yusufteker.planora.feature.home.presentation.plan_room_detail.components.RoomPhotoTimelineComponent
 import com.yusufteker.planora.feature.home.presentation.plan_room_detail.components.RoomTodosComponent
 import com.yusufteker.planora.feature.home.presentation.plan_room_detail.components.CalendarComponent
@@ -87,7 +94,8 @@ fun PlanRoomDetailScreen(
     onNavigateToTaskEditor: (String) -> Unit = {},
     onNavigateToEventDetail: (String) -> Unit = {},
     onNavigateToNoteEditor: (String) -> Unit = {},
-    onNavigateToEventEditor: (String) -> Unit = {}
+    onNavigateToEventEditor: (String) -> Unit = {},
+    onNavigateToPremium: () -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -139,6 +147,7 @@ fun PlanRoomDetailScreen(
                 is PlanRoomDetailEffect.NavigateToEventDetail -> onNavigateToEventDetail(effect.eventId)
                 is PlanRoomDetailEffect.NavigateToEventEditor -> onNavigateToEventEditor(effect.eventId)
                 is PlanRoomDetailEffect.NavigateToNoteEditor -> onNavigateToNoteEditor(effect.noteId)
+                is PlanRoomDetailEffect.NavigateToPremium -> onNavigateToPremium()
                 is PlanRoomDetailEffect.ShowToast -> {
                     scope.launch {
                         snackbarHostState.showSnackbar(effect.message)
@@ -208,7 +217,7 @@ fun PlanRoomDetailScreen(
                 actions = {
                     IconButton(onClick = { viewModel.onEvent(PlanRoomDetailEvent.OnEditRoomClick) }) {
                         Icon(
-                            imageVector = Icons.Default.Edit,
+                            imageVector = Icons.Default.Settings,
                             contentDescription = stringResource(Res.string.action_edit_room)
                         )
                     }
@@ -217,6 +226,7 @@ fun PlanRoomDetailScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
+            if (state.selectedTab != RoomDetailTab.FINANCE) {
             var isFabExpanded by remember { mutableStateOf(false) }
             Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(bottom = 80.dp)) {
                 AnimatedVisibility(
@@ -264,6 +274,7 @@ fun PlanRoomDetailScreen(
                     Icon(if (isFabExpanded) Icons.Default.Close else Icons.Default.Add, contentDescription = stringResource(Res.string.action_expand))
                 }
             }
+            }
         }
     ) { padding ->
         Box(
@@ -282,7 +293,7 @@ fun PlanRoomDetailScreen(
                 ) {
 
                     
-                    // --- TAB BAR (FEED / TODOS / CALENDAR / PHOTOS) ---
+                    // --- TAB BAR (FEED / CALENDAR / TODOS / PHOTOS - ICON TABS) ---
                     SecondaryTabRow(
                         selectedTabIndex = state.selectedTab.ordinal,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
@@ -290,28 +301,68 @@ fun PlanRoomDetailScreen(
                         Tab(
                             selected = state.selectedTab == RoomDetailTab.FEED,
                             onClick = { viewModel.onEvent(PlanRoomDetailEvent.OnTabSelected(RoomDetailTab.FEED)) },
-                            text = { Text(stringResource(Res.string.tab_feed), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        )
-                        Tab(
-                            selected = state.selectedTab == RoomDetailTab.TODOS,
-                            onClick = { viewModel.onEvent(PlanRoomDetailEvent.OnTabSelected(RoomDetailTab.TODOS)) },
-                            text = { Text(stringResource(Res.string.tab_todos), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.ViewAgenda,
+                                    contentDescription = stringResource(Res.string.tab_feed),
+                                    tint = if (state.selectedTab == RoomDetailTab.FEED) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         )
                         Tab(
                             selected = state.selectedTab == RoomDetailTab.CALENDAR,
                             onClick = { viewModel.onEvent(PlanRoomDetailEvent.OnTabSelected(RoomDetailTab.CALENDAR)) },
-                            text = { Text(stringResource(Res.string.tab_calendar), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.CalendarMonth,
+                                    contentDescription = stringResource(Res.string.tab_calendar),
+                                    tint = if (state.selectedTab == RoomDetailTab.CALENDAR) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        )
+                        Tab(
+                            selected = state.selectedTab == RoomDetailTab.TODOS,
+                            onClick = { viewModel.onEvent(PlanRoomDetailEvent.OnTabSelected(RoomDetailTab.TODOS)) },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.Checklist,
+                                    contentDescription = stringResource(Res.string.tab_todos),
+                                    tint = if (state.selectedTab == RoomDetailTab.TODOS) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         )
                         Tab(
                             selected = state.selectedTab == RoomDetailTab.PHOTOS,
                             onClick = { viewModel.onEvent(PlanRoomDetailEvent.OnTabSelected(RoomDetailTab.PHOTOS)) },
-                            text = { Text(stringResource(Res.string.tab_photos), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.PhotoLibrary,
+                                    contentDescription = stringResource(Res.string.tab_photos),
+                                    tint = if (state.selectedTab == RoomDetailTab.PHOTOS) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        )
+                        Tab(
+                            selected = state.selectedTab == RoomDetailTab.FINANCE,
+                            onClick = { viewModel.onEvent(PlanRoomDetailEvent.OnTabSelected(RoomDetailTab.FINANCE)) },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.AccountBalanceWallet,
+                                    contentDescription = stringResource(Res.string.tab_finance),
+                                    tint = if (state.selectedTab == RoomDetailTab.FINANCE) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
                         )
                     }
                     
                     // --- EXPANDABLE SEARCH & FILTER CHIPS ---
                     var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
 
+                    if (state.selectedTab != RoomDetailTab.FINANCE) {
                     AnimatedContent(
                         targetState = isSearchExpanded || state.taskSearchQuery.isNotEmpty(),
                         transitionSpec = {
@@ -426,6 +477,7 @@ fun PlanRoomDetailScreen(
                                 }
                             }
                         }
+                    }
                     }
                     
                     Spacer(modifier = Modifier.height(8.dp))
@@ -579,6 +631,80 @@ fun PlanRoomDetailScreen(
                                 tasks = photoSearchAndMemberTasks,
                                 memberProfiles = state.memberProfiles,
                                 onEventClick = { task -> viewModel.onEvent(PlanRoomDetailEvent.OnTaskClick(task)) }
+                            )
+                        }
+                    }
+                    RoomDetailTab.FINANCE -> {
+                        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                            RoomFinanceComponent(
+                                isPremium = state.isPremium,
+                                isLoading = state.isFinanceLoading,
+                                goals = state.financeGoals,
+                                items = state.financeItems,
+                                memberProfiles = state.memberProfiles,
+                                onUpgradeClick = { viewModel.onEvent(PlanRoomDetailEvent.OnNavigateToPremiumClick) },
+                                onCreateGoal = { name, targetAmount, currency ->
+                                    viewModel.onEvent(
+                                        PlanRoomDetailEvent.OnCreateFinanceGoal(
+                                            name = name,
+                                            targetAmount = targetAmount,
+                                            currency = currency
+                                        )
+                                    )
+                                },
+                                onUpdateGoal = { goalId, name, targetAmount, currency ->
+                                    viewModel.onEvent(
+                                        PlanRoomDetailEvent.OnUpdateFinanceGoal(
+                                            goalId = goalId,
+                                            name = name,
+                                            targetAmount = targetAmount,
+                                            currency = currency
+                                        )
+                                    )
+                                },
+                                onDeleteGoal = { goalId ->
+                                    viewModel.onEvent(PlanRoomDetailEvent.OnDeleteFinanceGoal(goalId))
+                                },
+                                onCreateItem = { category, title, quantity, unit, estimatedValue, currency, note ->
+                                    viewModel.onEvent(
+                                        PlanRoomDetailEvent.OnCreateFinanceItem(
+                                            category = category,
+                                            title = title,
+                                            quantity = quantity,
+                                            unit = unit,
+                                            estimatedValue = estimatedValue,
+                                            currency = currency,
+                                            note = note
+                                        )
+                                    )
+                                },
+                                onUpdateItem = { itemId, category, title, quantity, unit, estimatedValue, currency, note ->
+                                    viewModel.onEvent(
+                                        PlanRoomDetailEvent.OnUpdateFinanceItem(
+                                            itemId = itemId,
+                                            category = category,
+                                            title = title,
+                                            quantity = quantity,
+                                            unit = unit,
+                                            estimatedValue = estimatedValue,
+                                            currency = currency,
+                                            note = note
+                                        )
+                                    )
+                                },
+                                onAddToItem = { item, addedQuantity, newEstimatedValue, note ->
+                                    viewModel.onEvent(
+                                        PlanRoomDetailEvent.OnAddToFinanceItem(
+                                            item = item,
+                                            addedQuantity = addedQuantity,
+                                            newEstimatedValue = newEstimatedValue,
+                                            note = note
+                                        )
+                                    )
+                                },
+                                onDeleteItem = { itemId ->
+                                    viewModel.onEvent(PlanRoomDetailEvent.OnDeleteFinanceItem(itemId))
+                                }
                             )
                         }
                     }

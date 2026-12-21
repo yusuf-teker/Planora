@@ -536,6 +536,7 @@
 
     <!-- Home Filters & Timeline -->
     <string name="filter_title">Filtreler</string>
+    <string name="filter_item_type_title">Öğe Türü</string>
     <string name="filter_show_only_next_recurring_title">Sadece Yaklaşan Tekrarlar</string>
     <string name="filter_show_only_next_recurring_desc">Tekrarlayan görevlerin sadece sıradaki kopyasını göstererek listeyi temiz tutar.</string>
     <string name="filter_show_completed_title">Tamamlananları Göster</string>
@@ -1117,4 +1118,55 @@
      <string name="timeline_near_clear_title">Önümüzdeki 30 gün boş</string>
      <string name="timeline_near_clear_subtitle">En yakın planın %1$s</string>
      <string name="timeline_items_count">%1$d plan</string>
+
+     <!-- Ortak Oda Finans / Birikim (Premium) -->
+     <string name="tab_finance">Birikim</string>
+     <string name="room_finance_estimated_total">Tahmini Toplam</string>
+     <string name="room_finance_add_item">Ekle</string>
+     <string name="room_finance_empty_title">Henüz Birikim Eklenmedi</string>
+     <string name="room_finance_empty_desc">Yatırım için 36 BİM hissesi, Tatil için 200 Dolar gibi ortak birikimlerinizi amaçlara göre ve tahmini değerleriyle takip edin.</string>
+     <string name="room_finance_pro_badge">PLANORA PRO</string>
+     <string name="room_finance_premium_title">Ortak Oda Finans &amp; Birikim</string>
+     <string name="room_finance_premium_desc">Odadaki ortak yatırımları, tatil birikimlerini, hisse ve döviz kalemlerini tahmini değerleriyle birlikte takip edin. Yalnızca Planora Premium üyelerine özeldir.</string>
+     <string name="room_finance_upgrade_cta">Planora Premium\'a Geç</string>
+     <string name="room_finance_add_sheet_title">Varlık / Birikim Ekle</string>
+     <string name="room_finance_category_investment">Yatırım</string>
+     <string name="room_finance_category_vacation">Tatil</string>
+     <string name="room_finance_category_savings">Birikim</string>
+     <string name="room_finance_unit_pcs">adet</string>
+     <string name="room_finance_category_label">Amaç / Kategori</string>
+     <string name="room_finance_category_placeholder">Örn. Yatırım, Tatil</string>
+     <string name="room_finance_title_label">Varlık Adı</string>
+     <string name="room_finance_title_placeholder">Örn. BİM Hissesi, Dolar, Altın</string>
+     <string name="room_finance_quantity_label">Miktar</string>
+     <string name="room_finance_unit_label">Birim</string>
+     <string name="room_finance_estimated_value_label">Tahmini Toplam Değer</string>
+     <string name="room_finance_note_label">Not (İsteğe Bağlı)</string>
+     <string name="room_finance_mode_add_more">Üzerine Ekle</string>
+     <string name="room_finance_mode_edit">Düzenle</string>
+     <string name="room_finance_added_quantity_label">Eklenecek Miktar (%1$s)</string>
+     <string name="room_finance_new_estimated_label">Güncel Tahmini Toplam (%1$s)</string>
+     <string name="room_finance_add_and_update_cta">Ekle ve Güncelle</string>
+     <string name="room_finance_delete_confirm_title">Kaydı Sil</string>
+     <string name="room_finance_delete_confirm_desc">\"%1$s\" kaydını bu odadan silmek istediğinize emin misiniz?</string>
+     <string name="room_finance_saved_toast">Birikim eklendi</string>
+     <string name="room_finance_updated_toast">Birikim güncellendi</string>
+     <string name="room_finance_deleted_toast">Birikim silindi</string>
+     <string name="room_finance_add_goal">Yeni Amaç</string>
+     <string name="room_finance_new_goal_title">Yeni Amaç / Hedef</string>
+     <string name="room_finance_edit_goal_title">Amacı / Hedefi Düzenle</string>
+     <string name="room_finance_goal_target_label">Hedef Tutar (İsteğe Bağlı)</string>
+     <string name="room_finance_goal_target_placeholder">Örn. 50000</string>
+     <string name="room_finance_goal_empty_items_hint">Bu amaca ilk varlığı ekle</string>
+     <string name="room_finance_select_or_create_goal_hint">Önce yukarıdaki + butonuyla bir amaç oluşturun.</string>
+     <string name="room_finance_delete_goal_confirm_title">Amacı Sil</string>
+     <string name="room_finance_delete_goal_confirm_desc">\"%1$s\" amacını silmek istediğinize emin misiniz?</string>
+     <string name="room_finance_goal_saved_toast">Amaç eklendi</string>
+     <string name="room_finance_goal_updated_toast">Amaç güncellendi</string>
+     <string name="room_finance_goal_deleted_toast">Amaç silindi</string>
+
+     <!-- Plan Karşılaştırma: Ortak Oda Finans -->
+     <string name="comparison_feature_room_finance_title">Ortak Oda Finans &amp; Birikim</string>
+     <string name="comparison_feature_room_finance_free">Kullanılamaz</string>
+     <string name="comparison_feature_room_finance_pro">Tam erişim — Yalnızca PRO</string>
 </resources>

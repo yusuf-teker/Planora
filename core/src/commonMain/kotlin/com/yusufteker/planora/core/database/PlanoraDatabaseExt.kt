@@ -14,5 +14,7 @@ fun PlanoraDatabaseQueries.clearAll() {
         deleteAllHolidays()
         deleteAllDeletedTasks()
         deleteAllQuickEventPresets()
+        deleteAllRoomFinanceItems()
+        deleteAllRoomFinanceGoals()
     }
 }

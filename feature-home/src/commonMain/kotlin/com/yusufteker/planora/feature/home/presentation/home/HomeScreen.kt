@@ -49,7 +49,6 @@ import com.yusufteker.planora.feature.home.presentation.home.components.SharedTa
 import com.yusufteker.planora.feature.home.presentation.home.components.SharedUserChipRow
 import com.yusufteker.planora.feature.home.presentation.home.components.TasksHubSection
 import com.yusufteker.planora.feature.home.presentation.home.components.TimelineSection
-import com.yusufteker.planora.feature.home.presentation.home.components.TypeFilterChipRow
 import com.yusufteker.planora.core.snackbar.SnackbarManager
 import com.yusufteker.planora.core.snackbar.SnackbarType
 import com.yusufteker.planora.shared.api.ItemDetails
@@ -199,13 +198,8 @@ fun HomeScreen(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // 1-Dokunuş Hızlı Tip Filtresi (Tümü / Etkinlikler / Görevler) - Akış ve Takvim modlarında aktif
+                // Hızlı Etkinlik Ekleme Kartları - Akış ve Takvim modlarında aktif
                 if (state.viewOption == TimelineViewOption.DATE || state.viewOption == TimelineViewOption.CALENDAR) {
-                    TypeFilterChipRow(
-                        selectedFilter = state.typeFilter,
-                        onFilterSelected = { viewModel.onEvent(HomeEvent.TypeFilterChanged(it)) }
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
                     QuickAddPresetBar(
                         savedPresets = state.quickPresets,
                         suggestedPresets = state.suggestedQuickPresets,
@@ -268,8 +262,12 @@ fun HomeScreen(
     if (state.isFilterSheetVisible) {
         FilterBottomSheetComponent(
             filterOptions = state.filterOptions,
+            typeFilter = state.typeFilter,
+            showTypeFilter = state.viewOption != TimelineViewOption.TASKS,
             onDismiss = { viewModel.onEvent(HomeEvent.ToggleFilterSheet(false)) },
-            onFilterOptionsChanged = { viewModel.onEvent(HomeEvent.FilterOptionChanged(it)) })
+            onFilterOptionsChanged = { viewModel.onEvent(HomeEvent.FilterOptionChanged(it)) },
+            onTypeFilterChanged = { viewModel.onEvent(HomeEvent.TypeFilterChanged(it)) }
+        )
     }
 
     state.selectedSharedTask?.let { task ->

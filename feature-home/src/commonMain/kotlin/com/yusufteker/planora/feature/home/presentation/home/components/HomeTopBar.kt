@@ -35,6 +35,7 @@ import com.yusufteker.planora.core.snackbar.SnackbarType
 import com.yusufteker.planora.core.theme.resolveThemeColor
 import com.yusufteker.planora.core.ui.components.GradientText
 import com.yusufteker.planora.core.utils.ExternalApp
+import com.yusufteker.planora.core.utils.TimelineTypeFilter
 import com.yusufteker.planora.core.utils.TimelineViewOption
 import com.yusufteker.planora.core.utils.rememberExternalAppLauncher
 import com.yusufteker.planora.feature.home.presentation.home.HomeEvent
@@ -184,7 +185,8 @@ fun HomeTopBar(
             // Filter button
             val isFilterActive = !state.filterOptions.showCompleted ||
                     !state.filterOptions.showRoomTasks ||
-                    !state.filterOptions.showOnlyNextRecurring
+                    !state.filterOptions.showOnlyNextRecurring ||
+                    (state.viewOption != TimelineViewOption.TASKS && state.typeFilter != TimelineTypeFilter.ALL)
 
             IconButton(
                 onClick = { onEvent(HomeEvent.ToggleFilterSheet(true)) },

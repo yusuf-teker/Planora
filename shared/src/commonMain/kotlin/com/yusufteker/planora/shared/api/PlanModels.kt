@@ -255,6 +255,99 @@ data class AutoScheduleRequest(
     val taskIds: List<String>
 )
 
+/**
+ * Shared finance / savings asset item belonging to a Plan Room (Premium feature).
+ *
+ * Groups assets by [category] (e.g. "Yatırım", "Tatil") and tracks manual [quantity],
+ * [unit] (e.g. "adet", "$", "gr"), and [estimatedValue] in [currency].
+ */
+@Serializable
+data class RoomFinanceItemDto(
+    val id: String,
+    val roomId: String,
+    val category: String,
+    val title: String,
+    val quantity: Double,
+    val unit: String,
+    val estimatedValue: Double,
+    val currency: String = "TRY",
+    val note: String? = null,
+    val createdBy: Int,
+    val updatedBy: Int,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val isSynced: Boolean = true
+)
+
+/**
+ * Request payload for creating a new shared finance item inside a Plan Room.
+ */
+@Serializable
+data class CreateRoomFinanceItemRequest(
+    val category: String,
+    val title: String,
+    val quantity: Double,
+    val unit: String,
+    val estimatedValue: Double,
+    val currency: String = "TRY",
+    val note: String? = null,
+    val localId: String? = null
+)
+
+/**
+ * Request payload for updating an existing shared finance item inside a Plan Room.
+ */
+@Serializable
+data class UpdateRoomFinanceItemRequest(
+    val category: String,
+    val title: String,
+    val quantity: Double,
+    val unit: String,
+    val estimatedValue: Double,
+    val currency: String = "TRY",
+    val note: String? = null
+)
+
+/**
+ * Shared finance purpose / goal (e.g. "Yatırım", "Tatil") belonging to a Plan Room (Premium feature).
+ *
+ * Optionally carries a [targetAmount] in [currency] so room members can track percentage progress
+ * toward their savings goal as assets are added.
+ */
+@Serializable
+data class RoomFinanceGoalDto(
+    val id: String,
+    val roomId: String,
+    val name: String,
+    val targetAmount: Double? = null,
+    val currency: String = "TRY",
+    val createdBy: Int,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val isSynced: Boolean = true
+)
+
+/**
+ * Request payload for creating a new shared finance purpose / goal inside a Plan Room.
+ */
+@Serializable
+data class CreateRoomFinanceGoalRequest(
+    val name: String,
+    val targetAmount: Double? = null,
+    val currency: String = "TRY",
+    val localId: String? = null
+)
+
+/**
+ * Request payload for updating an existing shared finance purpose / goal inside a Plan Room.
+ */
+@Serializable
+data class UpdateRoomFinanceGoalRequest(
+    val name: String,
+    val targetAmount: Double? = null,
+    val currency: String = "TRY"
+)
+
 fun String.extractBaseTaskId(): String {
     val suffix = this.substringAfterLast("_")
     return if (suffix.length >= 10 && suffix.toLongOrNull() != null) {

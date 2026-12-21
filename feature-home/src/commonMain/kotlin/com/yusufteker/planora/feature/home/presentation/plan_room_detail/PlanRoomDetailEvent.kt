@@ -47,5 +47,48 @@ sealed interface PlanRoomDetailEvent : com.yusufteker.planora.core.base.UiEvent 
     // Room To-Do Events
     data class OnToggleTaskStatus(val task: com.yusufteker.planora.shared.api.TaskDto) : PlanRoomDetailEvent
     data class OnQuickCreateTask(val title: String) : PlanRoomDetailEvent
+
+    // Room Finance Events (Premium)
+    object OnNavigateToPremiumClick : PlanRoomDetailEvent
+    data class OnCreateFinanceItem(
+        val category: String,
+        val title: String,
+        val quantity: Double,
+        val unit: String,
+        val estimatedValue: Double,
+        val currency: String,
+        val note: String?
+    ) : PlanRoomDetailEvent
+    data class OnUpdateFinanceItem(
+        val itemId: String,
+        val category: String,
+        val title: String,
+        val quantity: Double,
+        val unit: String,
+        val estimatedValue: Double,
+        val currency: String,
+        val note: String?
+    ) : PlanRoomDetailEvent
+    data class OnAddToFinanceItem(
+        val item: com.yusufteker.planora.shared.api.RoomFinanceItemDto,
+        val addedQuantity: Double,
+        val newEstimatedValue: Double,
+        val note: String?
+    ) : PlanRoomDetailEvent
+    data class OnDeleteFinanceItem(val itemId: String) : PlanRoomDetailEvent
+
+    // Room Finance Goal Events (Premium)
+    data class OnCreateFinanceGoal(
+        val name: String,
+        val targetAmount: Double?,
+        val currency: String
+    ) : PlanRoomDetailEvent
+    data class OnUpdateFinanceGoal(
+        val goalId: String,
+        val name: String,
+        val targetAmount: Double?,
+        val currency: String
+    ) : PlanRoomDetailEvent
+    data class OnDeleteFinanceGoal(val goalId: String) : PlanRoomDetailEvent
 }
 

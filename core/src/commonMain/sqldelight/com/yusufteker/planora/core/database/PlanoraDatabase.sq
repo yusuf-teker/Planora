@@ -444,3 +444,94 @@ DELETE FROM quickEventPresetEntity WHERE id = :id;
 
 deleteAllQuickEventPresets:
 DELETE FROM quickEventPresetEntity;
+
+-- 10. ROOM FINANCE ITEMS (Ortak Oda Birikim / Finans - Premium)
+CREATE TABLE roomFinanceItemEntity (
+    id TEXT NOT NULL PRIMARY KEY,
+    roomId TEXT NOT NULL,
+    category TEXT NOT NULL,
+    title TEXT NOT NULL,
+    quantity REAL NOT NULL DEFAULT 0.0,
+    unit TEXT NOT NULL DEFAULT 'adet',
+    estimatedValue REAL NOT NULL DEFAULT 0.0,
+    currency TEXT NOT NULL DEFAULT 'TRY',
+    note TEXT,
+    createdBy INTEGER NOT NULL,
+    updatedBy INTEGER NOT NULL,
+    createdAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    isSynced INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE INDEX index_roomFinanceItem_roomId ON roomFinanceItemEntity(roomId, updatedAt DESC);
+
+insertRoomFinanceItem:
+INSERT OR REPLACE INTO roomFinanceItemEntity(
+    id, roomId, category, title, quantity, unit, estimatedValue, currency, note,
+    createdBy, updatedBy, createdAt, updatedAt, isSynced
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+getRoomFinanceItemsByRoom:
+SELECT * FROM roomFinanceItemEntity
+WHERE roomId = :roomId
+ORDER BY category ASC, updatedAt DESC;
+
+getRoomFinanceItemById:
+SELECT * FROM roomFinanceItemEntity WHERE id = :id;
+
+getUnsyncedRoomFinanceItems:
+SELECT * FROM roomFinanceItemEntity WHERE isSynced = 0;
+
+deleteRoomFinanceItemById:
+DELETE FROM roomFinanceItemEntity WHERE id = :id;
+
+deleteSyncedRoomFinanceItemsByRoom:
+DELETE FROM roomFinanceItemEntity WHERE roomId = :roomId AND isSynced = 1;
+
+deleteAllRoomFinanceItems:
+DELETE FROM roomFinanceItemEntity;
+
+updateRoomFinanceItemsCategory:
+UPDATE roomFinanceItemEntity
+SET category = :newCategory, updatedAt = :updatedAt
+WHERE roomId = :roomId AND category = :oldCategory;
+
+-- 11. ROOM FINANCE GOALS (Ortak Oda Birikim Amaç / Hedefleri - Premium)
+CREATE TABLE roomFinanceGoalEntity (
+    id TEXT NOT NULL PRIMARY KEY,
+    roomId TEXT NOT NULL,
+    name TEXT NOT NULL,
+    targetAmount REAL,
+    currency TEXT NOT NULL DEFAULT 'TRY',
+    createdBy INTEGER NOT NULL,
+    createdAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    isSynced INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE INDEX index_roomFinanceGoal_roomId ON roomFinanceGoalEntity(roomId, createdAt ASC);
+
+insertRoomFinanceGoal:
+INSERT OR REPLACE INTO roomFinanceGoalEntity(
+    id, roomId, name, targetAmount, currency, createdBy, createdAt, updatedAt, isSynced
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+getRoomFinanceGoalsByRoom:
+SELECT * FROM roomFinanceGoalEntity
+WHERE roomId = :roomId
+ORDER BY createdAt ASC;
+
+getRoomFinanceGoalById:
+SELECT * FROM roomFinanceGoalEntity WHERE id = :id;
+
+getUnsyncedRoomFinanceGoals:
+SELECT * FROM roomFinanceGoalEntity WHERE isSynced = 0;
+
+deleteRoomFinanceGoalById:
+DELETE FROM roomFinanceGoalEntity WHERE id = :id;
+
+deleteSyncedRoomFinanceGoalsByRoom:
+DELETE FROM roomFinanceGoalEntity WHERE roomId = :roomId AND isSynced = 1;
+
+deleteAllRoomFinanceGoals:
+DELETE FROM roomFinanceGoalEntity;

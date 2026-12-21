@@ -54,6 +54,24 @@ fun getOptimizedCloudinaryUrl(url: String): String {
     return url.replaceFirst("/upload/", "/upload/w_200,h_200,c_fill,q_auto,f_auto/")
 }
 
+/**
+ * Builds an optimized Cloudinary delivery URL for event moment photos while preserving aspect ratio.
+ *
+ * Unlike [getOptimizedCloudinaryUrl] (which crops to a 200x200 square for avatars), this uses
+ * `c_limit` so landscape and portrait photos are never cropped or upscaled, paired with automatic
+ * format (`f_auto`) and quality (`q_auto`) negotiation to keep bandwidth modest.
+ *
+ * @param url The original image URL (typically a Cloudinary secure URL).
+ * @param maxWidth The maximum width in pixels to request from Cloudinary (defaults to `800`).
+ * @return The transformed Cloudinary URL, or the original [url] if it is not a Cloudinary upload URL
+ * or already contains width transformations.
+ */
+fun getOptimizedEventPhotoUrl(url: String, maxWidth: Int = 800): String {
+    if (!url.contains("res.cloudinary.com") || !url.contains("/upload/")) return url
+    if (url.contains("/upload/w_")) return url
+    return url.replaceFirst("/upload/", "/upload/w_${maxWidth},c_limit,q_auto,f_auto/")
+}
+
 @Composable
 fun AvatarImage(avatarId: String? = null, modifier: Modifier = Modifier, profileImageUrl: String? = null) {
     if (profileImageUrl != null) {

@@ -4,9 +4,10 @@ import com.yusufteker.planora.shared.api.UserProfileResponse
 
 enum class RoomDetailTab {
     FEED,
-    TODOS,
     CALENDAR,
-    PHOTOS
+    TODOS,
+    PHOTOS,
+    FINANCE
 }
 
 enum class RoomTaskFilter {
@@ -64,6 +65,12 @@ data class PlanRoomDetailState(
     val roomTasks: List<com.yusufteker.planora.shared.api.TaskDto> = emptyList(),
     val myUserId: String = "",
     val creatorId: Int = 0,
-    val roomMembers: List<com.yusufteker.planora.shared.api.PlanRoomMemberDto> = emptyList()
+    val roomMembers: List<com.yusufteker.planora.shared.api.PlanRoomMemberDto> = emptyList(),
+
+    // Room Finance State (Premium)
+    val isPremium: Boolean = false,
+    val financeGoals: List<com.yusufteker.planora.shared.api.RoomFinanceGoalDto> = emptyList(),
+    val financeItems: List<com.yusufteker.planora.shared.api.RoomFinanceItemDto> = emptyList(),
+    val isFinanceLoading: Boolean = false
 ) : com.yusufteker.planora.core.base.UiState
 
