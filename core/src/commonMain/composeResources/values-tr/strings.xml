@@ -1095,4 +1095,26 @@
      <string name="room_photos_empty_title">Henüz Anı Fotoğrafı Yok</string>
      <string name="room_photos_empty_desc">Bu odadaki ortak etkinliklere eklenen fotoğraflar burada zaman akışı olarak görünecektir.</string>
      <string name="event_photo_view_event">Etkinliğe Git</string>
+
+     <!-- Akış (Timeline) Netliği & Göreceli Zaman -->
+     <string name="timeline_type_event">Etkinlik</string>
+     <string name="timeline_type_task">Görev</string>
+     <string name="timeline_type_note">Not</string>
+     <string name="relative_yesterday">Dün</string>
+     <string name="relative_in_days">%1$d gün sonra</string>
+     <string name="relative_in_weeks">%1$d hafta sonra</string>
+     <string name="relative_in_months">%1$d ay sonra</string>
+     <string name="relative_in_years">%1$d yıl sonra</string>
+     <string name="relative_days_ago">%1$d gün önce</string>
+     <string name="relative_weeks_ago">%1$d hafta önce</string>
+     <string name="relative_months_ago">%1$d ay önce</string>
+     <string name="timeline_section_overdue">Gecikmiş</string>
+     <string name="timeline_section_later">İleri Tarihler (30+ gün)</string>
+     <string name="timeline_section_past">Geçmiş</string>
+     <string name="timeline_next_item_hint">En yakın: %1$s</string>
+     <string name="timeline_today_clear_title">Bugün için plan yok</string>
+     <string name="timeline_today_clear_subtitle">En yakın planın %1$s</string>
+     <string name="timeline_near_clear_title">Önümüzdeki 30 gün boş</string>
+     <string name="timeline_near_clear_subtitle">En yakın planın %1$s</string>
+     <string name="timeline_items_count">%1$d plan</string>
 </resources>

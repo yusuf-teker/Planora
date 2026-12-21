@@ -1,7 +1,10 @@
 package com.yusufteker.planora.feature.home.domain.use_case
 
 import com.yusufteker.planora.feature.home.domain.repository.PlanRepository
+import com.yusufteker.planora.shared.api.TaskType
+import com.yusufteker.planora.shared.api.extractBaseTaskId
 import io.ktor.http.Url
+import kotlinx.coroutines.flow.firstOrNull
 
 sealed class DeepLinkResult {
     data class NavigateToEvent(
@@ -81,8 +84,17 @@ class ProcessDeepLinkUseCase(
 
             return when (type) {
                 "event" -> {
+                    val resolvedRoomId = if (roomId == null && !eventId.isNullOrBlank()) {
+                        val matched = planRepository.observeAllTasks().firstOrNull()?.find {
+                            it.id == eventId || it.id == eventId.extractBaseTaskId()
+                        }
+                        matched?.sharedRoomIds?.firstOrNull()
+                    } else {
+                        roomId
+                    }
                     DeepLinkResult.NavigateToEvent(
                         eventId = eventId,
+                        planRoomId = resolvedRoomId,
                         sharedTitle = title,
                         sharedNote = note,
                         sharedDate = date,
@@ -105,6 +117,21 @@ class ProcessDeepLinkUseCase(
                     )
                 }
                 "task" -> {
+                    if (!taskId.isNullOrBlank()) {
+                        val matched = planRepository.observeAllTasks().firstOrNull()?.find {
+                            it.id == taskId || it.id == taskId.extractBaseTaskId()
+                        }
+                        if (matched?.type == TaskType.EVENT) {
+                            return DeepLinkResult.NavigateToEvent(
+                                eventId = taskId,
+                                planRoomId = roomId ?: matched.sharedRoomIds.firstOrNull(),
+                                sharedTitle = title,
+                                sharedNote = note,
+                                sharedDate = date,
+                                sharedSender = sender
+                            )
+                        }
+                    }
                     DeepLinkResult.NavigateToTask(
                         taskId = taskId,
                         sharedTitle = title,

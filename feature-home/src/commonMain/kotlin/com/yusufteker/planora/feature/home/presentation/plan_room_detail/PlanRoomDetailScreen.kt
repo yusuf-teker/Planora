@@ -447,7 +447,8 @@ fun PlanRoomDetailScreen(
                                         memberProfiles = state.memberProfiles,
                                         roomImageUrl = state.roomImageUrl,
                                         roomName = state.roomName,
-                                        onTaskClick = { task -> viewModel.onEvent(PlanRoomDetailEvent.OnTaskClick(task)) }
+                                        onTaskClick = { task -> viewModel.onEvent(PlanRoomDetailEvent.OnTaskClick(task)) },
+                                        onToggleTaskStatus = { task -> viewModel.onEvent(PlanRoomDetailEvent.OnToggleTaskStatus(task)) }
                                     )
                                 }
                             }
@@ -552,7 +553,8 @@ fun PlanRoomDetailScreen(
                                                 sharedUserAvatar = if (hasParticipants) null else profile?.avatarId,
                                                 sharedUserColor = null,
                                                 sharedUserProfileImageUrl = if (hasParticipants) null else profile?.profileImageUrl,
-                                                onClick = { viewModel.onEvent(PlanRoomDetailEvent.OnTaskClick(task)) }
+                                                onClick = { viewModel.onEvent(PlanRoomDetailEvent.OnTaskClick(task)) },
+                                                onToggleStatus = { viewModel.onEvent(PlanRoomDetailEvent.OnToggleTaskStatus(task)) }
                                             )
                                         }
                                     }

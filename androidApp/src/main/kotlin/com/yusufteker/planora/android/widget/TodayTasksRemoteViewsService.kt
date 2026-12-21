@@ -214,6 +214,7 @@ class TodayTasksRemoteViewsFactory(
 
         val fillInIntent = Intent().apply {
             putExtra(PlanoraWidgetUpdater.EXTRA_TASK_ID, item.id)
+            putExtra(PlanoraWidgetUpdater.EXTRA_TASK_TYPE, item.type)
         }
         views.setOnClickFillInIntent(R.id.widget_task_item_container, fillInIntent)
 

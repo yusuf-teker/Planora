@@ -1096,4 +1096,26 @@
     <string name="room_photos_empty_title">No Moment Photos Yet</string>
     <string name="room_photos_empty_desc">Photos added to shared events in this room will appear here as a visual timeline.</string>
     <string name="event_photo_view_event">View Event</string>
+
+    <!-- Timeline (Akış) Clarity & Relative Time -->
+    <string name="timeline_type_event">Event</string>
+    <string name="timeline_type_task">Task</string>
+    <string name="timeline_type_note">Note</string>
+    <string name="relative_yesterday">Yesterday</string>
+    <string name="relative_in_days">In %1$d days</string>
+    <string name="relative_in_weeks">In %1$d weeks</string>
+    <string name="relative_in_months">In %1$d months</string>
+    <string name="relative_in_years">In %1$d years</string>
+    <string name="relative_days_ago">%1$d days ago</string>
+    <string name="relative_weeks_ago">%1$d weeks ago</string>
+    <string name="relative_months_ago">%1$d months ago</string>
+    <string name="timeline_section_overdue">Overdue</string>
+    <string name="timeline_section_later">Later (30+ days)</string>
+    <string name="timeline_section_past">Past</string>
+    <string name="timeline_next_item_hint">Next: %1$s</string>
+    <string name="timeline_today_clear_title">Nothing scheduled today</string>
+    <string name="timeline_today_clear_subtitle">Your next plan is %1$s</string>
+    <string name="timeline_near_clear_title">Nothing in the next 30 days</string>
+    <string name="timeline_near_clear_subtitle">Next plan is %1$s</string>
+    <string name="timeline_items_count">%1$d items</string>
 </resources>

@@ -1,34 +1,57 @@
 package com.yusufteker.planora.feature.home.presentation.plan_room_detail.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.yusufteker.planora.core.utils.formatShortDate
+import com.yusufteker.planora.core.utils.getCurrentTimeMs
+import com.yusufteker.planora.feature.home.presentation.components.CollapsibleTimelineSectionHeader
+import com.yusufteker.planora.feature.home.presentation.components.TimelineStatusBanner
+import com.yusufteker.planora.feature.home.presentation.components.formatDayGroupTitle
+import com.yusufteker.planora.feature.home.presentation.components.formatRelativeDayBadge
+import com.yusufteker.planora.feature.home.presentation.components.partitionTimelineTasks
+import com.yusufteker.planora.feature.home.presentation.home.components.DayHeader
+import com.yusufteker.planora.feature.home.presentation.home.components.TimelineTaskCard
 import com.yusufteker.planora.shared.api.TaskDto
 import com.yusufteker.planora.shared.api.UserProfileResponse
 import kotlinx.datetime.Instant
-import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.stringResource
 import planora.core.generated.resources.Res
-import planora.core.generated.resources.*
-import com.yusufteker.planora.shared.api.ItemDetails
-import com.yusufteker.planora.feature.home.presentation.home.components.TimelineTaskCard
+import planora.core.generated.resources.empty_events_prompt
+import planora.core.generated.resources.timeline_near_clear_subtitle
+import planora.core.generated.resources.timeline_near_clear_title
+import planora.core.generated.resources.timeline_next_item_hint
+import planora.core.generated.resources.timeline_section_later
+import planora.core.generated.resources.timeline_section_overdue
+import planora.core.generated.resources.timeline_section_past
+import planora.core.generated.resources.timeline_today_clear_subtitle
+import planora.core.generated.resources.timeline_today_clear_title
 
 /**
  * Plan odası akış zaman çizelgesi bileşeni (FeedTimelineComponent).
  *
- * Akışta odadaki tüm görev ve etkinlikleri yeniden eskiye (en son eklenen / en güncel tarih en üstte)
- * olacak şekilde listeler.
+ * Bugünden başlayarak en yakın tarihleri üstte gösterir; gecikmiş görevleri,
+ * 30+ gün sonraki ileri tarihleri ve geçmiş planları açılır/kapanır bölümler
+ * halinde düzenli sunar.
  */
 @Composable
 fun FeedTimelineComponent(
@@ -36,99 +59,218 @@ fun FeedTimelineComponent(
     memberProfiles: Map<Int, UserProfileResponse>,
     roomImageUrl: String? = null,
     roomName: String? = null,
-    onTaskClick: (TaskDto) -> Unit = {}
+    onTaskClick: (TaskDto) -> Unit = {},
+    onToggleTaskStatus: ((TaskDto) -> Unit)? = null
 ) {
     val listState = rememberLazyListState()
-
     val timeZone = remember { TimeZone.currentSystemDefault() }
-    val today = remember {
-        val nowMs = com.yusufteker.planora.core.utils.getCurrentTimeMs()
-        Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(timeZone).date
+    val todayDate = remember {
+        Instant.fromEpochMilliseconds(getCurrentTimeMs()).toLocalDateTime(timeZone).date
     }
 
-    // Yeniden eskiye (En son eklenen / en güncel tarih en üstte olacak şekilde azalan sıralama)
-    val sortedTasks = remember(tasks) {
-        tasks.sortedByDescending { (it.specificDetails as? ItemDetails.Task)?.deadline ?: it.startTime }
+    val partitioned = remember(tasks, todayDate) {
+        partitionTimelineTasks(
+            tasks = tasks,
+            todayDate = todayDate,
+            timeZone = timeZone
+        )
     }
 
-    val groupedTasks = remember(sortedTasks) {
-        sortedTasks.groupBy { task ->
-            val effectiveTime = (task.specificDetails as? ItemDetails.Task)?.deadline ?: task.startTime
-            Instant.fromEpochMilliseconds(effectiveTime).toLocalDateTime(timeZone).date
-        }
+    var isOverdueExpanded by rememberSaveable { mutableStateOf(partitioned.overdueTasks.size <= 3) }
+    var isFarFutureExpanded by rememberSaveable { mutableStateOf(false) }
+    var isPastExpanded by rememberSaveable { mutableStateOf(false) }
+
+    val hasTodayItems = remember(partitioned.nearUpcomingDays) {
+        partitioned.nearUpcomingDays.any { it.dayOffset == 0 }
     }
 
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
         contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (groupedTasks.isEmpty()) {
+        if (tasks.isEmpty()) {
             item(key = "empty_state") {
                 Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                     Text(stringResource(Res.string.empty_events_prompt), style = MaterialTheme.typography.bodyLarge)
                 }
             }
+            return@LazyColumn
         }
 
-        groupedTasks.forEach { (date, tasksForDate) ->
-            item(key = "header_${date}") {
-                DateHeader(date = date, isToday = date == today)
+        // 1. Overdue incomplete tasks
+        if (partitioned.overdueTasks.isNotEmpty()) {
+            item(key = "room_overdue_header") {
+                CollapsibleTimelineSectionHeader(
+                    title = stringResource(Res.string.timeline_section_overdue),
+                    count = partitioned.overdueTasks.size,
+                    isExpanded = isOverdueExpanded,
+                    accentColor = MaterialTheme.colorScheme.error,
+                    onToggle = { isOverdueExpanded = !isOverdueExpanded }
+                )
             }
-            items(tasksForDate, key = { it.id }) { task ->
-                val profile = memberProfiles[task.creatorId]
-                val hasParticipants = task.participants.isNotEmpty()
+            if (isOverdueExpanded) {
+                items(partitioned.overdueTasks, key = { "room_overdue_${it.id}" }) { task ->
+                    RoomTimelineTaskItem(
+                        task = task,
+                        showDate = true,
+                        memberProfiles = memberProfiles,
+                        roomImageUrl = roomImageUrl,
+                        roomName = roomName,
+                        onTaskClick = onTaskClick,
+                        onToggleTaskStatus = onToggleTaskStatus
+                    )
+                }
+            }
+        }
 
-                TimelineTaskCard(
-                    modifier = Modifier.padding(vertical = 6.dp),
-                    task = task,
-                    showDate = false,
-                    roomImageUrl = roomImageUrl,
-                    roomName = roomName,
-                    sharedUserAvatar = if (hasParticipants) null else profile?.avatarId,
-                    sharedUserColor = null,
-                    sharedUserProfileImageUrl = if (hasParticipants) null else profile?.profileImageUrl,
-                    onClick = { onTaskClick(task) }
+        // 2. Today / Near-Term Status Banner
+        if (partitioned.nearUpcomingDays.isEmpty()) {
+            item(key = "room_near_clear_banner") {
+                val firstFar = partitioned.farFutureDays.firstOrNull()
+                val subtitle = firstFar?.let { group ->
+                    val nextHint = "${formatShortDate(group.firstTaskTimeMs)} (${formatRelativeDayBadge(group.dayOffset)})"
+                    stringResource(Res.string.timeline_near_clear_subtitle, nextHint)
+                }
+                TimelineStatusBanner(
+                    title = stringResource(Res.string.timeline_near_clear_title),
+                    subtitle = subtitle
+                )
+            }
+        } else if (!hasTodayItems) {
+            item(key = "room_today_clear_banner") {
+                val firstNear = partitioned.nearUpcomingDays.first()
+                val nextHint = "${formatShortDate(firstNear.firstTaskTimeMs)} (${formatRelativeDayBadge(firstNear.dayOffset)})"
+                TimelineStatusBanner(
+                    title = stringResource(Res.string.timeline_today_clear_title),
+                    subtitle = stringResource(Res.string.timeline_today_clear_subtitle, nextHint)
                 )
             }
         }
+
+        // 3. Near Upcoming Days (0..30 days, ascending)
+        partitioned.nearUpcomingDays.forEach { group ->
+            item(key = "room_near_header_${group.date}") {
+                DayHeader(
+                    dayLabel = formatDayGroupTitle(group),
+                    relativeBadge = if (group.dayOffset == 0) null else formatRelativeDayBadge(group.dayOffset),
+                    isToday = group.dayOffset == 0
+                )
+            }
+            items(group.tasks, key = { "room_near_${it.id}" }) { task ->
+                RoomTimelineTaskItem(
+                    task = task,
+                    showDate = false,
+                    memberProfiles = memberProfiles,
+                    roomImageUrl = roomImageUrl,
+                    roomName = roomName,
+                    onTaskClick = onTaskClick,
+                    onToggleTaskStatus = onToggleTaskStatus
+                )
+            }
+        }
+
+        // 4. Far Future (30+ days, collapsed by default)
+        if (partitioned.farFutureDays.isNotEmpty()) {
+            val farTotalCount = partitioned.farFutureDays.sumOf { it.tasks.size }
+            item(key = "room_far_header") {
+                val firstFar = partitioned.farFutureDays.first()
+                val nearestHint = "${formatShortDate(firstFar.firstTaskTimeMs)} • ${formatRelativeDayBadge(firstFar.dayOffset)}"
+                CollapsibleTimelineSectionHeader(
+                    title = stringResource(Res.string.timeline_section_later),
+                    count = farTotalCount,
+                    subtitle = stringResource(Res.string.timeline_next_item_hint, nearestHint),
+                    isExpanded = isFarFutureExpanded,
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    onToggle = { isFarFutureExpanded = !isFarFutureExpanded }
+                )
+            }
+            if (isFarFutureExpanded) {
+                partitioned.farFutureDays.forEach { group ->
+                    item(key = "room_far_header_${group.date}") {
+                        DayHeader(
+                            dayLabel = formatDayGroupTitle(group),
+                            relativeBadge = formatRelativeDayBadge(group.dayOffset),
+                            isToday = false
+                        )
+                    }
+                    items(group.tasks, key = { "room_far_${it.id}" }) { task ->
+                        RoomTimelineTaskItem(
+                            task = task,
+                            showDate = false,
+                            memberProfiles = memberProfiles,
+                            roomImageUrl = roomImageUrl,
+                            roomName = roomName,
+                            onTaskClick = onTaskClick,
+                            onToggleTaskStatus = onToggleTaskStatus
+                        )
+                    }
+                }
+            }
+        }
+
+        // 5. Past (< today, collapsed by default)
+        if (partitioned.pastDays.isNotEmpty()) {
+            val pastTotalCount = partitioned.pastDays.sumOf { it.tasks.size }
+            item(key = "room_past_header") {
+                CollapsibleTimelineSectionHeader(
+                    title = stringResource(Res.string.timeline_section_past),
+                    count = pastTotalCount,
+                    isExpanded = isPastExpanded,
+                    accentColor = MaterialTheme.colorScheme.outline,
+                    onToggle = { isPastExpanded = !isPastExpanded }
+                )
+            }
+            if (isPastExpanded) {
+                partitioned.pastDays.forEach { group ->
+                    item(key = "room_past_header_${group.date}") {
+                        DayHeader(
+                            dayLabel = formatDayGroupTitle(group),
+                            relativeBadge = formatRelativeDayBadge(group.dayOffset),
+                            isToday = false,
+                            isPast = true
+                        )
+                    }
+                    items(group.tasks, key = { "room_past_${it.id}" }) { task ->
+                        RoomTimelineTaskItem(
+                            task = task,
+                            showDate = false,
+                            memberProfiles = memberProfiles,
+                            roomImageUrl = roomImageUrl,
+                            roomName = roomName,
+                            onTaskClick = onTaskClick,
+                            onToggleTaskStatus = onToggleTaskStatus
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun DateHeader(date: LocalDate, isToday: Boolean) {
-    val dateText = if (isToday) stringResource(Res.string.today) else "${date.dayOfMonth} ${monthName(date.monthNumber)} ${date.year}"
+private fun RoomTimelineTaskItem(
+    task: TaskDto,
+    showDate: Boolean,
+    memberProfiles: Map<Int, UserProfileResponse>,
+    roomImageUrl: String?,
+    roomName: String?,
+    onTaskClick: (TaskDto) -> Unit,
+    onToggleTaskStatus: ((TaskDto) -> Unit)?
+) {
+    val profile = memberProfiles[task.creatorId]
+    val hasParticipants = task.participants.isNotEmpty()
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 4.dp)
-    ) {
-        Text(
-            text = dateText,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-        )
-    }
-}
-
-@Composable
-private fun monthName(month: Int): String {
-    return when(month) {
-        1 -> stringResource(Res.string.month_jan)
-        2 -> stringResource(Res.string.month_feb)
-        3 -> stringResource(Res.string.month_mar)
-        4 -> stringResource(Res.string.month_apr)
-        5 -> stringResource(Res.string.month_may)
-        6 -> stringResource(Res.string.month_jun)
-        7 -> stringResource(Res.string.month_jul)
-        8 -> stringResource(Res.string.month_aug)
-        9 -> stringResource(Res.string.month_sep)
-        10 -> stringResource(Res.string.month_oct)
-        11 -> stringResource(Res.string.month_nov)
-        12 -> stringResource(Res.string.month_dec)
-        else -> ""
-    }
+    TimelineTaskCard(
+        task = task,
+        showDate = showDate,
+        roomImageUrl = roomImageUrl,
+        roomName = roomName,
+        sharedUserAvatar = if (hasParticipants) null else profile?.avatarId,
+        sharedUserColor = null,
+        sharedUserProfileImageUrl = if (hasParticipants) null else profile?.profileImageUrl,
+        onClick = { onTaskClick(task) },
+        onToggleStatus = onToggleTaskStatus?.let { toggle -> { toggle(task) } }
+    )
 }

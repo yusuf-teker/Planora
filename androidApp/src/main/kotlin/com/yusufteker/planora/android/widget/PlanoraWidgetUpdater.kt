@@ -30,6 +30,7 @@ object PlanoraWidgetUpdater {
     const val EXTRA_VIEW_MODE = "extra_view_mode"
     const val EXTRA_SELECTED_DATE = "extra_selected_date"
     const val EXTRA_TASK_ID = "extra_task_id"
+    const val EXTRA_TASK_TYPE = "extra_task_type"
     const val EXTRA_PRESET_ID = "extra_preset_id"
     const val EXTRA_PRESET_TITLE = "extra_preset_title"
     const val EXTRA_PRESET_COLOR = "extra_preset_color"

@@ -108,9 +108,10 @@ class MainActivity : ComponentActivity() {
         val dataString = intent?.dataString
         val selectedDate = intent?.getStringExtra(com.yusufteker.planora.android.widget.PlanoraWidgetUpdater.EXTRA_SELECTED_DATE)
         val taskId = intent?.getStringExtra(com.yusufteker.planora.android.widget.PlanoraWidgetUpdater.EXTRA_TASK_ID)
+        val taskType = intent?.getStringExtra(com.yusufteker.planora.android.widget.PlanoraWidgetUpdater.EXTRA_TASK_TYPE)
 
         if (BuildConfig.DEBUG) {
-            Napier.d("DEEPLINK DEBUG: MainActivity handleIntent action='$action', type='$type', dataString='$dataString', selectedDate='$selectedDate', taskId='$taskId'")
+            Napier.d("DEEPLINK DEBUG: MainActivity handleIntent action='$action', type='$type', dataString='$dataString', selectedDate='$selectedDate', taskId='$taskId', taskType='$taskType'")
         }
 
         if (action == Intent.ACTION_SEND && type?.startsWith("text/") == true) {
@@ -124,7 +125,11 @@ class MainActivity : ComponentActivity() {
         } else if (selectedDate != null) {
             DeepLinkManager.emitLink("planora://share/calendar?date=$selectedDate")
         } else if (taskId != null) {
-            DeepLinkManager.emitLink("planora://share/task?taskId=$taskId")
+            if (taskType == "EVENT") {
+                DeepLinkManager.emitLink("planora://share/event?eventId=$taskId")
+            } else {
+                DeepLinkManager.emitLink("planora://share/task?taskId=$taskId")
+            }
         } else if (dataString != null) {
             DeepLinkManager.emitLink(dataString)
         }

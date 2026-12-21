@@ -1,6 +1,7 @@
 package com.yusufteker.planora.feature.home.presentation.home.components
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,63 +10,82 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SyncProblem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import coil3.compose.AsyncImage
+import com.yusufteker.planora.core.theme.PlanoraColors
+import com.yusufteker.planora.core.theme.getTaskTypeColor
+import com.yusufteker.planora.core.ui.components.AvatarImage
+import com.yusufteker.planora.core.ui.components.getOptimizedCloudinaryUrl
+import com.yusufteker.planora.core.utils.formatShortDate
 import com.yusufteker.planora.core.utils.formatTime
+import com.yusufteker.planora.shared.api.ItemDetails
 import com.yusufteker.planora.shared.api.TaskDto
 import com.yusufteker.planora.shared.api.TaskStatus
+import com.yusufteker.planora.shared.api.TaskType
 import org.jetbrains.compose.resources.stringResource
 import planora.core.generated.resources.Res
-import planora.core.generated.resources.*
-import com.yusufteker.planora.shared.api.TaskType
-import coil3.compose.AsyncImage
-import androidx.compose.ui.layout.ContentScale
-import com.yusufteker.planora.core.ui.components.getOptimizedCloudinaryUrl
+import planora.core.generated.resources.task_all_day
+import planora.core.generated.resources.task_status_completed_upper
+import planora.core.generated.resources.timeline_type_event
+import planora.core.generated.resources.timeline_type_note
+import planora.core.generated.resources.timeline_type_task
 
 /**
- * Görev/Etkinlik kartı görsel bileşeni.
+ * Timeline card component with structurally distinct visual anatomy for Events vs Tasks:
+ * - **Events** display a vertical Indigo accent bar, time-range column, localized "Event/Etkinlik"
+ *   badge, optional photo indicator, and location.
+ * - **Tasks** display an interactive circular completion checkbox, localized "Task/Görev" badge,
+ *   and due time.
  *
- * @param modifier Dış düzenleyici (padding, hizalama vb.)
- * @param task Gösterilecek görev nesnesi
- * @param showDate Tarih etiketinin gösterilip gösterilmeyeceği
- * @param roomImageUrl Görevin ait olduğu odanın görsel URL'si
- * @param roomName Görevin ait olduğu odanın adı
- * @param sharedUserAvatar Ortak kullanıcının avatar kimliği
- * @param sharedUserColor Ortak kullanıcının renk bilgisi
- * @param sharedUserProfileImageUrl Ortak kullanıcının profil resmi URL'si
- * @param onClick Kart tıklama olay dinleyicisi
+ * @param modifier External layout modifier.
+ * @param task The [TaskDto] item to render.
+ * @param showDate Whether to show a compact date chip inside the card metadata row.
+ * @param roomImageUrl Optional Plan Room avatar URL.
+ * @param roomName Optional Plan Room display name.
+ * @param sharedUserAvatar Optional shared user avatar ID.
+ * @param sharedUserColor Optional shared user border color.
+ * @param sharedUserProfileImageUrl Optional shared user profile image URL.
+ * @param onClick Card click callback.
+ * @param onToggleStatus Optional callback invoked when the user taps a Task's completion checkbox.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TimelineTaskCard(
     modifier: Modifier = Modifier,
@@ -76,332 +96,421 @@ fun TimelineTaskCard(
     sharedUserAvatar: String? = null,
     sharedUserColor: Color? = null,
     sharedUserProfileImageUrl: String? = null,
-    onClick: () -> Unit = {}
+    onClick: () -> Unit = {},
+    onToggleStatus: (() -> Unit)? = null
 ) {
     val isCompleted = task.status == TaskStatus.COMPLETED
+    val typeColor = getTaskTypeColor(task.type)
+    val animatedAlpha by animateFloatAsState(
+        targetValue = if (isCompleted) 0.72f else 1f,
+        label = "timeline_card_alpha"
+    )
 
-    val typeColor = com.yusufteker.planora.core.theme.getTaskTypeColor(task.type)
-
-    val animatedAlpha by animateFloatAsState(targetValue = if (isCompleted) 0.85f else 1f, label = "alpha")
-    
-    val isDark = MaterialTheme.colorScheme.background.red < 0.5f
-    val backgroundColor = if (isDark) {
-        Color.White.copy(alpha = if (isCompleted) 0.02f else 0.05f) // subtle glass, darker if completed
+    val borderColor = if (isCompleted) {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
     } else {
-        if (isCompleted) Color(0xFFF3F4F6) else Color.White // solid white, gray if completed
-    }
-    
-    val borderColor = if (isDark) {
-        Color.White.copy(alpha = if (isCompleted) 0.05f else 0.1f)
-    } else {
-        Color.Black.copy(alpha = if (isCompleted) 0.02f else 0.05f)
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     }
 
-    val startDateStr = com.yusufteker.planora.core.utils.formatShortDate(task.startTime)
-    val endDateStr = if (task.endTime != null) com.yusufteker.planora.core.utils.formatShortDate(task.endTime!!) else null
+    val startDateStr = formatShortDate(task.startTime)
+    val endDateStr = task.endTime?.let { formatShortDate(it) }
     val isMultiDay = task.endTime != null && startDateStr != endDateStr
+    val primaryTime = (task.specificDetails as? ItemDetails.Task)?.deadline ?: task.startTime
+    val eventDetails = task.specificDetails as? ItemDetails.Event
 
-    com.yusufteker.planora.core.ui.components.GlassCard(
+    Surface(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer { alpha = animatedAlpha },
-        shape = RoundedCornerShape(24.dp),
-        borderGradient = listOf(
-            typeColor.copy(alpha = 0.5f),
-            typeColor.copy(alpha = 0.1f)
-        ),
-        onClick = onClick
+            .graphicsLayer { alpha = animatedAlpha }
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, borderColor),
+        shadowElevation = if (isCompleted) 0.dp else 1.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .height(IntrinsicSize.Min)
+                .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-
-        // Left: Time Badge (Pill)
-        val primaryTime = (task.specificDetails as? com.yusufteker.planora.shared.api.ItemDetails.Task)?.deadline ?: task.startTime
-        val formattedTime = formatTime(primaryTime)
-        
-        Box(
-            modifier = Modifier
-                .width(64.dp)
-                .height(84.dp) // Tall pill
-                .clip(RoundedCornerShape(20.dp))
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(typeColor.copy(alpha = 0.25f), typeColor.copy(alpha = 0.05f))
-                    )
-                )
-                .border(1.dp, typeColor.copy(alpha = 0.2f), RoundedCornerShape(20.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                val icon = when (task.type) {
-                    TaskType.EVENT -> Icons.Default.Event
-                    TaskType.TASK -> Icons.Default.CheckCircle
-                    TaskType.NOTE -> Icons.Default.Edit
-                    TaskType.FOLDER -> Icons.Default.Group
-                }
-                Icon(
-                    imageVector = icon, 
-                    contentDescription = null, 
-                    tint = typeColor.copy(alpha = 0.8f),
-                    modifier = Modifier.size(20.dp)
-                )
-                
-                Spacer(modifier = Modifier.height(6.dp))
-                
-                Text(
-                    text = formattedTime.replace(" AM", "").replace(" PM", ""),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = typeColor
-                )
-                
-                if (formattedTime.contains("AM") || formattedTime.contains("PM")) {
-                    Text(
-                        text = if (formattedTime.contains("AM")) "AM" else "PM",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 9.sp,
-                        color = typeColor.copy(alpha = 0.8f),
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                
-                if (task.endTime != null && !isMultiDay && task.type == TaskType.EVENT) {
-                    val endFormatted = formatTime(task.endTime!!).replace(" AM", "").replace(" PM", "")
-                    Text(
-                        text = endFormatted,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 11.sp,
-                        color = typeColor.copy(alpha = 0.8f),
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.width(16.dp))
-
-        // Right: Content
-        Column(
-            modifier = Modifier.weight(1f)
-        ) {
-            // Header: Type Chip & Date & Room Avatar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // Type Chip (completed durumunda TASK yazısının üstü çizili olur)
-                    Text(
-                        text = task.type.name,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            textDecoration = if (isCompleted) TextDecoration.LineThrough else TextDecoration.None
-                        ),
-                        color = if (isCompleted) typeColor.copy(alpha = 0.7f) else typeColor,
-                        fontWeight = FontWeight.Bold,
+            // Left Structural Indicator: Event (Accent Bar + Time Range) vs Task (Checkbox) vs Note
+            when (task.type) {
+                TaskType.EVENT -> {
+                    Box(
                         modifier = Modifier
-                            .background(typeColor.copy(alpha = if (isCompleted) 0.08f else 0.15f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .width(4.dp)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(PlanoraColors.EventColor)
                     )
-                    
-                    if (isMultiDay && endDateStr != null) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "$startDateStr - $endDateStr",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = typeColor,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .background(typeColor.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                    
-                    if (isCompleted) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(Res.string.task_status_completed_upper),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF10B981), // Emerald
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .background(Color(0xFF10B981).copy(alpha = 0.15f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-
-                    if (showDate) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = com.yusufteker.planora.core.utils.formatShortDate(primaryTime),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier
-                                .background(
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                                    RoundedCornerShape(6.dp)
-                                )
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-
-                    if (task.sharedRoomIds.isNotEmpty()) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        if (!roomImageUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = getOptimizedCloudinaryUrl(roomImageUrl),
-                                contentDescription = roomName ?: "Room",
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                                contentScale = ContentScale.Crop
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(
+                        modifier = Modifier.width(56.dp),
+                        horizontalAlignment = Alignment.Start,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        if (task.isAllDay) {
+                            Text(
+                                text = stringResource(Res.string.task_all_day),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = PlanoraColors.EventColor,
+                                maxLines = 2
                             )
                         } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.tertiaryContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (!roomName.isNullOrBlank()) {
-                                    Text(
-                                        text = roomName.take(1).uppercase(),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Default.Group,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                }
+                            Text(
+                                text = formatTime(task.startTime),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (task.endTime != null && !isMultiDay) {
+                                Text(
+                                    text = formatTime(task.endTime!!),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
+                    Spacer(modifier = Modifier.width(10.dp))
                 }
 
-                if (!task.isSynced) {
-                    Icon(
-                        imageVector = Icons.Default.SyncProblem,
-                        contentDescription = "Not Synced",
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Title
-            Text(
-                text = task.title,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    textDecoration = if (isCompleted) TextDecoration.LineThrough else TextDecoration.None
-                ),
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            // Description or End Time
-            if (!task.description.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = task.description ?: "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            // Tags
-            if (task.tags.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    task.tags.forEach { tag ->
-                        Text(
-                            text = "#$tag",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = typeColor.copy(alpha = 0.9f),
-                            fontWeight = FontWeight.Medium,
+                TaskType.TASK -> {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onToggleStatus ?: onClick),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
                             modifier = Modifier
-                                .background(typeColor.copy(alpha = 0.08f), RoundedCornerShape(4.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isCompleted) PlanoraColors.TaskColor
+                                    else PlanoraColors.TaskColor.copy(alpha = 0.08f)
+                                )
+                                .then(
+                                    if (isCompleted) Modifier
+                                    else Modifier.border(2.dp, PlanoraColors.TaskColor.copy(alpha = 0.85f), CircleShape)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isCompleted) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+
+                TaskType.NOTE, TaskType.FOLDER -> {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(typeColor.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (task.type == TaskType.NOTE) Icons.Default.Edit else Icons.Default.Group,
+                            contentDescription = null,
+                            tint = typeColor,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
+                    Spacer(modifier = Modifier.width(10.dp))
                 }
             }
 
-            val participantsList = task.participants
-            val isShared = task.participants.size > 1 || task.sharedRoomIds.isNotEmpty()
-
-            if (isShared || sharedUserAvatar != null) {
-                Spacer(modifier = Modifier.height(10.dp))
+            // Right: Content Column
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                // Metadata row: Localized Type Badge + Due Time (for Tasks) + Multi-day / Date / Room / Photo / Sync
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-
-                    // Right Side: Avatars/Participants
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy((-8).dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
+                        val typeLabel = when (task.type) {
+                            TaskType.EVENT -> stringResource(Res.string.timeline_type_event)
+                            TaskType.TASK -> stringResource(Res.string.timeline_type_task)
+                            TaskType.NOTE, TaskType.FOLDER -> stringResource(Res.string.timeline_type_note)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = typeColor.copy(alpha = if (isCompleted) 0.08f else 0.12f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                if (task.type == TaskType.EVENT) {
+                                    Icon(
+                                        imageVector = Icons.Default.Event,
+                                        contentDescription = null,
+                                        tint = typeColor,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                }
+                                Text(
+                                    text = typeLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isCompleted) typeColor.copy(alpha = 0.7f) else typeColor
+                                )
+                            }
+                        }
+
+                        if (task.type == TaskType.TASK && !task.isAllDay) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Schedule,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = formatTime(primaryTime),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        if (isMultiDay && endDateStr != null) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = typeColor.copy(alpha = 0.1f)
+                            ) {
+                                Text(
+                                    text = "$startDateStr - $endDateStr",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = typeColor,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+
+                        if (isCompleted) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = PlanoraColors.TaskColor.copy(alpha = 0.12f)
+                            ) {
+                                Text(
+                                    text = stringResource(Res.string.task_status_completed_upper),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PlanoraColors.TaskColor,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+
+                        if (showDate) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                            ) {
+                                Text(
+                                    text = formatShortDate(primaryTime),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+
+                        if (task.sharedRoomIds.isNotEmpty()) {
+                            if (!roomImageUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = getOptimizedCloudinaryUrl(roomImageUrl),
+                                    contentDescription = roomName,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.tertiaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (!roomName.isNullOrBlank()) {
+                                        Text(
+                                            text = roomName.take(1).uppercase(),
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Default.Group,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!eventDetails?.photoUrl.isNullOrBlank()) {
+                            Icon(
+                                imageVector = Icons.Default.PhotoCamera,
+                                contentDescription = null,
+                                tint = PlanoraColors.EventColor.copy(alpha = 0.8f),
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+
+                    if (!task.isSynced) {
+                        Icon(
+                            imageVector = Icons.Default.SyncProblem,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+
+                // Title
+                Text(
+                    text = task.title,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        textDecoration = if (isCompleted) TextDecoration.LineThrough else TextDecoration.None
+                    ),
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isCompleted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                // Location (for Events) or Description
+                val locationText = eventDetails?.location?.takeIf { it.isNotBlank() }
+                if (task.type == TaskType.EVENT && locationText != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LocationOn,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = locationText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else if (!task.description.isNullOrBlank()) {
+                    Text(
+                        text = task.description ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Tags
+                if (task.tags.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        task.tags.forEach { tag ->
+                            Text(
+                                text = "#$tag",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = typeColor.copy(alpha = 0.9f),
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .background(typeColor.copy(alpha = 0.08f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Participant Avatars
+                val participantsList = task.participants
+                val isShared = task.participants.size > 1 || task.sharedRoomIds.isNotEmpty()
+                if (isShared || sharedUserAvatar != null || sharedUserProfileImageUrl != null) {
+                    Row(
+                        modifier = Modifier.padding(top = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy((-6).dp)
                     ) {
                         if (sharedUserAvatar != null || sharedUserProfileImageUrl != null) {
-                            com.yusufteker.planora.core.ui.components.AvatarImage(
+                            AvatarImage(
                                 avatarId = sharedUserAvatar,
                                 profileImageUrl = sharedUserProfileImageUrl,
                                 modifier = Modifier
-                                    .size(24.dp)
+                                    .size(22.dp)
                                     .clip(CircleShape)
-                                    .border(1.dp, sharedUserColor ?: Color.Transparent, CircleShape)
+                                    .border(1.dp, sharedUserColor ?: MaterialTheme.colorScheme.surface, CircleShape)
                                     .zIndex(1f)
                             )
                         } else if (participantsList.isNotEmpty()) {
                             participantsList.take(3).forEachIndexed { index, participant ->
-                                com.yusufteker.planora.core.ui.components.AvatarImage(
+                                AvatarImage(
                                     avatarId = participant.avatarId,
                                     profileImageUrl = participant.profileImageUrl,
                                     modifier = Modifier
-                                        .size(24.dp)
+                                        .size(22.dp)
                                         .clip(CircleShape)
-                                        .border(1.dp, MaterialTheme.colorScheme.background, CircleShape)
+                                        .border(1.dp, MaterialTheme.colorScheme.surface, CircleShape)
                                         .zIndex(3f - index)
                                 )
                             }
                             if (participantsList.size > 3) {
                                 Box(
                                     modifier = Modifier
-                                        .size(24.dp)
+                                        .size(22.dp)
                                         .clip(CircleShape)
                                         .background(MaterialTheme.colorScheme.surfaceVariant)
-                                        .border(1.dp, MaterialTheme.colorScheme.background, CircleShape)
+                                        .border(1.dp, MaterialTheme.colorScheme.surface, CircleShape)
                                         .zIndex(0f),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = "+${participantsList.size - 3}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontSize = 10.sp,
+                                        fontSize = 9.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -413,6 +522,3 @@ fun TimelineTaskCard(
         }
     }
 }
-}
-
-
