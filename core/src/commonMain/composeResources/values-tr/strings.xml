@@ -1175,6 +1175,7 @@
      <string name="room_finance_estimate_success_toast">%1$d varlığın güncel değeri hesaplandı</string>
      <string name="room_finance_estimate_none_toast">Bu kalemler için güncel piyasa fiyatı bulunamadı</string>
      <string name="room_finance_estimate_error_toast">Güncel değerler hesaplanamadı</string>
+     <string name="room_finance_disclaimer">Tahmini piyasa verileridir, yatırım tavsiyesi değildir.</string>
 
      <!-- Plan Karşılaştırma: Ortak Oda Finans -->
      <string name="comparison_feature_room_finance_title">Ortak Oda Finans &amp; Birikim</string>

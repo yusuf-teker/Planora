@@ -1176,6 +1176,7 @@
     <string name="room_finance_estimate_success_toast">Updated live value for %1$d assets</string>
     <string name="room_finance_estimate_none_toast">Could not match live market prices for these items</string>
     <string name="room_finance_estimate_error_toast">Could not fetch current prices</string>
+    <string name="room_finance_disclaimer">Estimated market data for tracking only, not financial advice.</string>
 
     <!-- Plan Comparison: Shared Room Finance -->
     <string name="comparison_feature_room_finance_title">Shared Room Finance &amp; Savings</string>

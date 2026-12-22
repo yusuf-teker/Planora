@@ -387,6 +387,13 @@ fun RoomFinanceComponent(
                                             )
                                         }
                                     }
+                                    Text(
+                                        text = stringResource(Res.string.room_finance_disclaimer),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
                                 }
 
                                 if (isLoading && sections.isEmpty()) {

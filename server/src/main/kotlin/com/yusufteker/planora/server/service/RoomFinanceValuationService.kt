@@ -12,22 +12,22 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
 import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToLong
 
 /**
  * On-demand live market valuation service for shared Plan Room finance items.
  *
- * Uses a fast, accurate 2-layer architecture:
- * 1. Resolves each item to a market instrument (Turkish BIST stocks, global equities, gold/silver,
- *    currencies, crypto) via a built-in dictionary first, and uses AI (Gemini / fallback) to resolve
- *    Yahoo Finance ticker symbols for any unrecognized asset names.
- * 2. Fetches live real-time prices from Yahoo Finance (`v8/finance/chart`) and live FX rates
- *    (`USDTRY=X`, `EURTRY=X`, `GBPTRY=X`), then computes `quantity * liveUnitPrice` in each item's
- *    target currency.
+ * Uses free, reliable live market data sources with a 10-minute in-memory server cache:
+ * - **FX (USD, EUR, GBP -> TRY):** Official TCMB XML (`tcmb.gov.tr/kurlar/today.xml`) with Yahoo FX fallback.
+ * - **Crypto (BTC, ETH, SOL, etc.):** Official Binance Public API (`api.binance.com/api/v3/ticker/price`).
+ * - **Gold (Gram, Çeyrek, Yarım, Tam, Cumhuriyet):** Binance `PAXGTRY`/`PAXGUSDT` with Yahoo `GC=F` fallback.
+ * - **BIST & Global Stocks:** Yahoo Finance (`v8/finance/chart`) + Gemini AI symbol resolver for unknown names.
  */
 object RoomFinanceValuationService {
 
     private const val TROY_OUNCE_IN_GRAMS = 31.1034768
+    private const val CACHE_TTL_MS = 10L * 60L * 1000L // 10 minutes
 
     private val httpClient: HttpClient = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(12))
@@ -44,20 +44,41 @@ object RoomFinanceValuationService {
         "gemini-2.0-flash"
     )
 
+    private data class MarketQuote(
+        val price: Double,
+        val currency: String
+    )
+
+    private data class CachedEntry<T>(
+        val value: T,
+        val expiresAtMs: Long
+    )
+
+    private val quoteCache = ConcurrentHashMap<String, CachedEntry<MarketQuote>>()
+    @Volatile
+    private var tcmbRatesCache: CachedEntry<Map<String, Double>>? = null
+
     private sealed interface AssetSpec {
-        data class YahooTicker(val symbol: String) : AssetSpec
+        data class Stock(val yahooSymbol: String) : AssetSpec
+        data class Crypto(val baseAsset: String) : AssetSpec
         data class Gold(val gramMultiplier: Double) : AssetSpec
         data object SilverGram : AssetSpec
         data class Currency(val code: String) : AssetSpec
     }
 
-    private data class YahooQuote(
-        val price: Double,
-        val currency: String
+    private val knownCrypto: List<Pair<List<String>, String>> = listOf(
+        listOf("bitcoin", "btc") to "BTC",
+        listOf("ethereum", "eth") to "ETH",
+        listOf("solana", "sol") to "SOL",
+        listOf("ripple", "xrp") to "XRP",
+        listOf("binance coin", "bnb") to "BNB",
+        listOf("avalanche", "avax") to "AVAX",
+        listOf("dogecoin", "doge") to "DOGE",
+        listOf("cardano", "ada") to "ADA",
+        listOf("tether", "usdt") to "USDT"
     )
 
-    // Fast built-in dictionary for common Turkish BIST stocks, US stocks, and crypto (normalized keys)
-    private val knownTickers: List<Pair<List<String>, String>> = listOf(
+    private val knownStocks: List<Pair<List<String>, String>> = listOf(
         listOf("aselsan", "asels") to "ASELS.IS",
         listOf("bim", "bimas", "bim birlesik") to "BIMAS.IS",
         listOf("thyao", "thy", "turk hava yollari") to "THYAO.IS",
@@ -110,10 +131,7 @@ object RoomFinanceValuationService {
         listOf("microsoft", "msft") to "MSFT",
         listOf("google", "alphabet", "googl") to "GOOGL",
         listOf("amazon", "amzn") to "AMZN",
-        listOf("meta", "facebook") to "META",
-        listOf("bitcoin", "btc") to "BTC-USD",
-        listOf("ethereum", "eth") to "ETH-USD",
-        listOf("solana", "sol") to "SOL-USD"
+        listOf("meta", "facebook") to "META"
     )
 
     /**
@@ -126,7 +144,6 @@ object RoomFinanceValuationService {
         withContext(Dispatchers.IO) {
             if (items.isEmpty()) return@withContext emptyMap()
 
-            // 1. Resolve built-in specs first
             val resolvedSpecs = mutableMapOf<String, AssetSpec>()
             val unresolvedItems = mutableListOf<RoomFinanceItemDto>()
 
@@ -139,71 +156,75 @@ object RoomFinanceValuationService {
                 }
             }
 
-            // 2. For any unrecognized asset names, ask AI to map them to Yahoo Finance ticker symbols
             if (unresolvedItems.isNotEmpty()) {
                 val aiResolvedTickers = resolveTickersViaAi(unresolvedItems)
                 aiResolvedTickers.forEach { (id, ticker) ->
-                    resolvedSpecs[id] = AssetSpec.YahooTicker(ticker)
+                    if (ticker.endsWith("-USD")) {
+                        resolvedSpecs[id] = AssetSpec.Crypto(ticker.removeSuffix("-USD"))
+                    } else {
+                        resolvedSpecs[id] = AssetSpec.Stock(ticker)
+                    }
                 }
             }
 
             if (resolvedSpecs.isEmpty()) return@withContext emptyMap()
 
-            // 3. Cache Yahoo quotes & FX rates per batch request
-            val quoteCache = mutableMapOf<String, YahooQuote?>()
-            fun getQuote(symbol: String): YahooQuote? = quoteCache.getOrPut(symbol) {
-                fetchYahooQuote(symbol)
-            }
+            val tcmbRates by lazy { getCachedTcmbRates() }
 
-            val usdTry by lazy { getQuote("USDTRY=X")?.price }
-            val eurTry by lazy { getQuote("EURTRY=X")?.price }
-            val gbpTry by lazy { getQuote("GBPTRY=X")?.price }
+            fun getTryRate(currencyCode: String): Double? {
+                val code = currencyCode.uppercase()
+                if (code == "TRY") return 1.0
+                return tcmbRates[code] ?: getCachedYahooQuote("${code}TRY=X")?.price
+            }
 
             fun convertCurrency(amount: Double, fromCurrency: String, toCurrency: String): Double? {
                 val from = fromCurrency.trim().uppercase()
                 val to = toCurrency.trim().uppercase()
                 if (from == to) return amount
 
-                // Convert `from` -> TRY first, then TRY -> `to`
-                val inTry = when (from) {
-                    "TRY" -> amount
-                    "USD" -> usdTry?.let { amount * it }
-                    "EUR" -> eurTry?.let { amount * it }
-                    "GBP" -> gbpTry?.let { amount * it }
-                    else -> null
-                } ?: return null
-
-                return when (to) {
-                    "TRY" -> inTry
-                    "USD" -> usdTry?.takeIf { it > 0.0 }?.let { inTry / it }
-                    "EUR" -> eurTry?.takeIf { it > 0.0 }?.let { inTry / it }
-                    "GBP" -> gbpTry?.takeIf { it > 0.0 }?.let { inTry / it }
-                    else -> null
-                }
+                val fromRate = getTryRate(from) ?: return null
+                val toRate = getTryRate(to)?.takeIf { it > 0.0 } ?: return null
+                return (amount * fromRate) / toRate
             }
 
-            // 4. Calculate live total value for each resolved item
             val results = mutableMapOf<String, Double>()
             for (item in items) {
                 val spec = resolvedSpecs[item.id] ?: continue
                 val unitPriceInTarget: Double? = when (spec) {
                     is AssetSpec.Currency -> convertCurrency(1.0, spec.code, item.currency)
+
+                    is AssetSpec.Crypto -> {
+                        val binanceQuote = fetchCryptoQuote(spec.baseAsset, item.currency)
+                        if (binanceQuote != null) {
+                            convertCurrency(binanceQuote.price, binanceQuote.currency, item.currency)
+                        } else {
+                            getCachedYahooQuote("${spec.baseAsset}-USD")?.let {
+                                convertCurrency(it.price, it.currency, item.currency)
+                            }
+                        }
+                    }
+
                     is AssetSpec.Gold -> {
-                        val goldOzUsd = getQuote("GC=F")?.price
-                        if (goldOzUsd != null && goldOzUsd > 0.0) {
-                            val unitUsd = (goldOzUsd / TROY_OUNCE_IN_GRAMS) * spec.gramMultiplier
-                            convertCurrency(unitUsd, "USD", item.currency)
+                        // Primary: Official Binance PAXG (1 troy oz physical gold), Fallback: Yahoo GC=F
+                        val ozQuote = fetchBinanceQuote("PAXGTRY", "TRY")
+                            ?: fetchBinanceQuote("PAXGUSDT", "USD")
+                            ?: getCachedYahooQuote("GC=F")
+                        if (ozQuote != null && ozQuote.price > 0.0) {
+                            val unitInQuoteCurrency = (ozQuote.price / TROY_OUNCE_IN_GRAMS) * spec.gramMultiplier
+                            convertCurrency(unitInQuoteCurrency, ozQuote.currency, item.currency)
                         } else null
                     }
+
                     is AssetSpec.SilverGram -> {
-                        val silverOzUsd = getQuote("SI=F")?.price
-                        if (silverOzUsd != null && silverOzUsd > 0.0) {
-                            val gramUsd = silverOzUsd / TROY_OUNCE_IN_GRAMS
-                            convertCurrency(gramUsd, "USD", item.currency)
+                        val silverOz = getCachedYahooQuote("SI=F")
+                        if (silverOz != null && silverOz.price > 0.0) {
+                            val gramPrice = silverOz.price / TROY_OUNCE_IN_GRAMS
+                            convertCurrency(gramPrice, silverOz.currency, item.currency)
                         } else null
                     }
-                    is AssetSpec.YahooTicker -> {
-                        val quote = getQuote(spec.symbol)
+
+                    is AssetSpec.Stock -> {
+                        val quote = getCachedYahooQuote(spec.yahooSymbol)
                         if (quote != null && quote.price > 0.0) {
                             convertCurrency(quote.price, quote.currency, item.currency)
                         } else null
@@ -235,7 +256,7 @@ object RoomFinanceValuationService {
                 title.contains("yarim") -> AssetSpec.Gold(3.26)
                 title.contains("cumhuriyet") || title.contains("ata") -> AssetSpec.Gold(6.72)
                 title.contains("tam") -> AssetSpec.Gold(6.52)
-                else -> AssetSpec.Gold(1.0) // Gram Altın
+                else -> AssetSpec.Gold(1.0)
             }
         }
         if (title.contains("gumus") || title.contains("silver") || title.contains("xag")) {
@@ -260,25 +281,127 @@ object RoomFinanceValuationService {
             return AssetSpec.Currency("TRY")
         }
 
-        // 3. Built-in BIST / US Stocks / Crypto dictionary
-        for ((aliases, ticker) in knownTickers) {
+        // 3. Crypto (Binance Public API)
+        for ((aliases, baseAsset) in knownCrypto) {
             val matched = aliases.any { alias ->
-                if (alias.contains(" ")) {
-                    title.contains(alias)
-                } else {
-                    words.contains(alias) || (alias.length >= 4 && title.contains(alias))
-                }
+                if (alias.contains(" ")) title.contains(alias)
+                else words.contains(alias) || (alias.length >= 4 && title.contains(alias))
             }
-            if (matched) return AssetSpec.YahooTicker(ticker)
+            if (matched) return AssetSpec.Crypto(baseAsset)
+        }
+
+        // 4. Built-in BIST / US Stocks
+        for ((aliases, ticker) in knownStocks) {
+            val matched = aliases.any { alias ->
+                if (alias.contains(" ")) title.contains(alias)
+                else words.contains(alias) || (alias.length >= 4 && title.contains(alias))
+            }
+            if (matched) return AssetSpec.Stock(ticker)
         }
 
         return null
     }
 
     /**
-     * Fetches the latest live market price and currency for a Yahoo Finance symbol.
+     * Fetches official TCMB daily FX rates (USD, EUR, GBP -> TRY) with 10-minute cache.
      */
-    private fun fetchYahooQuote(symbol: String): YahooQuote? {
+    private fun getCachedTcmbRates(): Map<String, Double> {
+        val now = System.currentTimeMillis()
+        tcmbRatesCache?.let { cached ->
+            if (cached.expiresAtMs > now) return cached.value
+        }
+
+        val rates = mutableMapOf<String, Double>()
+        try {
+            val request = HttpRequest.newBuilder()
+                .uri(URI.create("https://www.tcmb.gov.tr/kurlar/today.xml"))
+                .header("User-Agent", "PlanoraServer/1.0")
+                .timeout(Duration.ofSeconds(8))
+                .GET()
+                .build()
+            val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+            if (response.statusCode() in 200..299) {
+                val xml = response.body()
+                val currencyBlockRegex = Regex(
+                    """CurrencyCode="(USD|EUR|GBP)"[^>]*>.*?<ForexSelling>([0-9.]+)</ForexSelling>""",
+                    setOf(RegexOption.DOT_MATCHES_ALL)
+                )
+                currencyBlockRegex.findAll(xml).forEach { match ->
+                    val code = match.groupValues[1].uppercase()
+                    val value = match.groupValues[2].toDoubleOrNull()
+                    if (value != null && value > 0.0) {
+                        rates[code] = value
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            println("[RoomFinanceValuationService] TCMB fetch failed: ${e.message}")
+        }
+
+        if (rates.isNotEmpty()) {
+            tcmbRatesCache = CachedEntry(rates, now + CACHE_TTL_MS)
+        }
+        return rates
+    }
+
+    private fun fetchCryptoQuote(baseAsset: String, targetCurrency: String): MarketQuote? {
+        if (baseAsset.equals("USDT", ignoreCase = true)) {
+            return MarketQuote(1.0, "USD")
+        }
+        val preferredTry = targetCurrency.equals("TRY", ignoreCase = true)
+        return if (preferredTry) {
+            fetchBinanceQuote("${baseAsset}TRY", "TRY")
+                ?: fetchBinanceQuote("${baseAsset}USDT", "USD")
+        } else {
+            fetchBinanceQuote("${baseAsset}USDT", "USD")
+                ?: fetchBinanceQuote("${baseAsset}TRY", "TRY")
+        }
+    }
+
+    /**
+     * Fetches official Binance public ticker price with 10-minute cache.
+     */
+    private fun fetchBinanceQuote(binanceSymbol: String, quoteCurrency: String): MarketQuote? {
+        val cacheKey = "BINANCE:$binanceSymbol"
+        val now = System.currentTimeMillis()
+        quoteCache[cacheKey]?.let { cached ->
+            if (cached.expiresAtMs > now) return cached.value
+        }
+
+        return try {
+            val url = "https://api.binance.com/api/v3/ticker/price?symbol=$binanceSymbol"
+            val request = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .header("Accept", "application/json")
+                .timeout(Duration.ofSeconds(8))
+                .GET()
+                .build()
+            val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+            if (response.statusCode() !in 200..299) return null
+
+            val root = json.parseToJsonElement(response.body()).jsonObject
+            val price = root["price"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return null
+            if (!price.isFinite() || price <= 0.0) return null
+
+            val quote = MarketQuote(price = price, currency = quoteCurrency)
+            quoteCache[cacheKey] = CachedEntry(quote, now + CACHE_TTL_MS)
+            quote
+        } catch (e: Exception) {
+            println("[RoomFinanceValuationService] Binance fetch failed for $binanceSymbol: ${e.message}")
+            null
+        }
+    }
+
+    /**
+     * Fetches live market price from Yahoo Finance with 10-minute server cache.
+     */
+    private fun getCachedYahooQuote(symbol: String): MarketQuote? {
+        val cacheKey = "YAHOO:$symbol"
+        val now = System.currentTimeMillis()
+        quoteCache[cacheKey]?.let { cached ->
+            if (cached.expiresAtMs > now) return cached.value
+        }
+
         return try {
             val encoded = URLEncoder.encode(symbol, StandardCharsets.UTF_8)
             val url = "https://query1.finance.yahoo.com/v8/finance/chart/$encoded?interval=1d&range=1d"
@@ -308,7 +431,9 @@ object RoomFinanceValuationService {
             val currency = meta["currency"]?.jsonPrimitive?.contentOrNull?.uppercase() ?: "USD"
 
             if (price.isFinite() && price > 0.0) {
-                YahooQuote(price = price, currency = currency)
+                val quote = MarketQuote(price = price, currency = currency)
+                quoteCache[cacheKey] = CachedEntry(quote, now + CACHE_TTL_MS)
+                quote
             } else {
                 null
             }
@@ -318,10 +443,6 @@ object RoomFinanceValuationService {
         }
     }
 
-    /**
-     * Uses Gemini (or fallback LLM) to resolve unrecognized asset titles into Yahoo Finance tickers
-     * (e.g. "Tofaş" -> "TOASO.IS", "Palantir" -> "PLTR").
-     */
     private fun resolveTickersViaAi(items: List<RoomFinanceItemDto>): Map<String, String> {
         val payload = buildJsonArray {
             items.forEach { item ->
@@ -347,7 +468,7 @@ object RoomFinanceValuationService {
             {"tickers":[{"id":"item_id","symbol":"TICKER"}]}
         """.trimIndent()
 
-        val apiKey = AppConfig.geminiApiKey?.takeIf { it.isNotBlank() }
+        val apiKey = AppConfig.geminiApiKey.takeIf { it.isNotBlank() }
         if (apiKey != null) {
             for (model in aiModels) {
                 val parsed = callGeminiForTickers(apiKey, model, prompt)
