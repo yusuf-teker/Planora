@@ -89,6 +89,30 @@ object CloudinaryService {
     }
 
     /**
+     * Uploads a cover photo for a shared Room Finance goal/purpose to Cloudinary.
+     *
+     * @param imageBytes Raw JPEG/PNG image bytes to upload.
+     * @param goalId The unique identifier of the finance goal.
+     * @return The Cloudinary HTTPS secure URL for the uploaded photo.
+     */
+    suspend fun uploadFinanceGoalImage(imageBytes: ByteArray, goalId: String): String {
+        return withContext(Dispatchers.IO) {
+            val publicId = "planora_finance_goal_${goalId}_${UUID.randomUUID()}"
+            val uploadResult = cloudinary.uploader().upload(
+                imageBytes,
+                ObjectUtils.asMap(
+                    "public_id", publicId,
+                    "folder", "finance_goal_photos",
+                    "overwrite", true,
+                    "resource_type", "image"
+                )
+            )
+            val secureUrl = uploadResult["secure_url"] as? String
+            secureUrl ?: throw Exception("Cloudinary did not return a secure_url")
+        }
+    }
+
+    /**
      * Extracts public_id from secure URL and deletes it from Cloudinary.
      */
     suspend fun deleteImageByUrl(url: String) {

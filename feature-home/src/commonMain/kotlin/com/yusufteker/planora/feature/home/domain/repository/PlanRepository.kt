@@ -194,5 +194,26 @@ interface PlanRepository {
      * Deletes a shared finance purpose / goal locally and from the backend.
      */
     suspend fun deleteRoomFinanceGoal(roomId: String, goalId: String): Result<Unit>
+
+    /**
+     * Uploads or replaces the cover photo for a shared finance purpose / goal and updates local cache.
+     */
+    suspend fun uploadRoomFinanceGoalImage(
+        roomId: String,
+        goalId: String,
+        imageBytes: ByteArray
+    ): Result<String>
+
+    /**
+     * Deletes the cover photo for a shared finance purpose / goal from server and local cache.
+     */
+    suspend fun deleteRoomFinanceGoalImage(roomId: String, goalId: String): Result<Unit>
+
+    /**
+     * Triggers on-demand AI live market valuation for the room's finance assets and updates local cache.
+     */
+    suspend fun estimateRoomFinanceValues(
+        roomId: String
+    ): Result<com.yusufteker.planora.shared.api.FinanceValuationResponse>
 }
 

@@ -19,6 +19,7 @@ object RoomFinanceGoalsTable : IdTable<String>("room_finance_goals") {
     val name = varchar("name", 100)
     val targetAmount = double("target_amount").nullable()
     val currency = varchar("currency", 10).default("TRY")
+    val imageUrl = varchar("image_url", 500).nullable()
     val createdBy = integer("created_by").references(UsersTable.id)
     val createdAt = long("created_at")
     val updatedAt = long("updated_at")
@@ -36,6 +37,7 @@ class RoomFinanceGoalEntity(id: EntityID<String>) : Entity<String>(id) {
     var name by RoomFinanceGoalsTable.name
     var targetAmount by RoomFinanceGoalsTable.targetAmount
     var currency by RoomFinanceGoalsTable.currency
+    var imageUrl by RoomFinanceGoalsTable.imageUrl
     var createdBy by RoomFinanceGoalsTable.createdBy
     var createdAt by RoomFinanceGoalsTable.createdAt
     var updatedAt by RoomFinanceGoalsTable.updatedAt
@@ -57,6 +59,7 @@ object RoomFinanceItemsTable : IdTable<String>("room_finance_items") {
     val estimatedValue = double("estimated_value").default(0.0)
     val currency = varchar("currency", 10).default("TRY")
     val note = text("note").nullable()
+    val colorHex = varchar("color_hex", 20).nullable()
     val createdBy = integer("created_by").references(UsersTable.id)
     val updatedBy = integer("updated_by").references(UsersTable.id)
     val createdAt = long("created_at")
@@ -79,6 +82,7 @@ class RoomFinanceItemEntity(id: EntityID<String>) : Entity<String>(id) {
     var estimatedValue by RoomFinanceItemsTable.estimatedValue
     var currency by RoomFinanceItemsTable.currency
     var note by RoomFinanceItemsTable.note
+    var colorHex by RoomFinanceItemsTable.colorHex
     var createdBy by RoomFinanceItemsTable.createdBy
     var updatedBy by RoomFinanceItemsTable.updatedBy
     var createdAt by RoomFinanceItemsTable.createdAt

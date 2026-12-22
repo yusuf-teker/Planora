@@ -17,6 +17,7 @@ import com.yusufteker.planora.shared.api.ApiErrorCode
 import com.yusufteker.planora.shared.api.CreatePlanRoomRequest
 import com.yusufteker.planora.shared.api.CreateRoomFinanceGoalRequest
 import com.yusufteker.planora.shared.api.CreateRoomFinanceItemRequest
+import com.yusufteker.planora.shared.api.FinanceValuationResponse
 import com.yusufteker.planora.shared.api.InviteUserRequest
 import com.yusufteker.planora.shared.api.PlanRoomDto
 import com.yusufteker.planora.shared.api.PlanRoomMemberDto
@@ -715,6 +716,7 @@ fun Route.planRoomRoutes() {
                             name = entity.name,
                             targetAmount = entity.targetAmount,
                             currency = entity.currency,
+                            imageUrl = entity.imageUrl,
                             createdBy = entity.createdBy,
                             createdAt = entity.createdAt,
                             updatedAt = entity.updatedAt,
@@ -881,6 +883,7 @@ fun Route.planRoomRoutes() {
                             name = entity.name,
                             targetAmount = entity.targetAmount,
                             currency = entity.currency,
+                            imageUrl = entity.imageUrl,
                             createdBy = entity.createdBy,
                             createdAt = entity.createdAt,
                             updatedAt = entity.updatedAt,
@@ -917,9 +920,9 @@ fun Route.planRoomRoutes() {
 
                 val deleteResult = dbQuery {
                     val user = UserEntity.findById(currentUserId)
-                        ?: return@dbQuery "UNAUTHORIZED"
+                        ?: return@dbQuery Pair<String, String?>("UNAUTHORIZED", null)
                     if (!user.isPremiumActive()) {
-                        return@dbQuery "PREMIUM_REQUIRED"
+                        return@dbQuery Pair<String, String?>("PREMIUM_REQUIRED", null)
                     }
                     val isMember = PlanRoomMembersTable.selectAll().where {
                         (PlanRoomMembersTable.roomId eq roomId) and
@@ -927,21 +930,171 @@ fun Route.planRoomRoutes() {
                             (PlanRoomMembersTable.status eq RoomMemberStatus.ACCEPTED)
                     }.count() > 0
                     if (!isMember) {
-                        return@dbQuery "FORBIDDEN"
+                        return@dbQuery Pair<String, String?>("FORBIDDEN", null)
                     }
+
+                    val existingGoal = RoomFinanceGoalEntity.findById(goalId)
+                    val oldImageUrl = existingGoal?.takeIf { it.roomId == roomId }?.imageUrl
 
                     val deleted = RoomFinanceGoalsTable.deleteWhere {
                         (RoomFinanceGoalsTable.id eq goalId) and (RoomFinanceGoalsTable.roomId eq roomId)
                     }
-                    if (deleted > 0) "OK" else "NOT_FOUND"
+                    Pair(if (deleted > 0) "OK" else "NOT_FOUND", oldImageUrl)
                 }
 
-                when (deleteResult) {
+                when (deleteResult.first) {
                     "OK" -> {
+                        val oldUrl = deleteResult.second
+                        if (!oldUrl.isNullOrBlank()) {
+                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                                CloudinaryService.deleteImageByUrl(oldUrl)
+                            }
+                        }
                         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
                             com.yusufteker.planora.server.service.FcmService.sendSyncTriggerToRoomMembers(roomId, excludeUserId = currentUserId)
                         }
                         call.respond(HttpStatusCode.OK, "Finance goal deleted")
+                    }
+                    "PREMIUM_REQUIRED" -> call.respondError(HttpStatusCode.Forbidden, ApiErrorCode.FORBIDDEN, "Planora Premium is required for shared room finance")
+                    "FORBIDDEN" -> call.respondError(HttpStatusCode.Forbidden, ApiErrorCode.ROOM_PERMISSION_DENIED, "You must be an accepted member of this room")
+                    "NOT_FOUND" -> call.respondError(HttpStatusCode.NotFound, ApiErrorCode.BAD_REQUEST, "Finance goal not found")
+                    else -> call.respondError(HttpStatusCode.Unauthorized, ApiErrorCode.UNAUTHORIZED, "Unauthorized")
+                }
+            }
+
+            // 8.0.4 Ortak finans amacına fotoğraf yükleme / değiştirme (Cloudinary)
+            post("/{roomId}/finance/goals/{goalId}/image") {
+                val principal = call.principal<JWTPrincipal>()
+                val currentUserId = principal?.payload?.getClaim("userId")?.asInt()
+                val roomId = call.parameters["roomId"]
+                val goalId = call.parameters["goalId"]
+
+                if (currentUserId == null || roomId.isNullOrBlank() || goalId.isNullOrBlank()) {
+                    call.respondError(HttpStatusCode.Unauthorized, ApiErrorCode.UNAUTHORIZED, "Unauthorized")
+                    return@post
+                }
+
+                val accessCheck = dbQuery {
+                    val user = UserEntity.findById(currentUserId) ?: return@dbQuery Pair("UNAUTHORIZED", null as String?)
+                    if (!user.isPremiumActive()) return@dbQuery Pair("PREMIUM_REQUIRED", null)
+                    val isMember = PlanRoomMembersTable.selectAll().where {
+                        (PlanRoomMembersTable.roomId eq roomId) and
+                            (PlanRoomMembersTable.userId eq currentUserId) and
+                            (PlanRoomMembersTable.status eq RoomMemberStatus.ACCEPTED)
+                    }.count() > 0
+                    if (!isMember) return@dbQuery Pair("FORBIDDEN", null)
+
+                    val entity = RoomFinanceGoalEntity.findById(goalId)
+                    if (entity == null || entity.roomId != roomId) return@dbQuery Pair("NOT_FOUND", null)
+                    Pair("OK", entity.imageUrl)
+                }
+
+                when (accessCheck.first) {
+                    "PREMIUM_REQUIRED" -> {
+                        call.respondError(HttpStatusCode.Forbidden, ApiErrorCode.FORBIDDEN, "Planora Premium is required for shared room finance")
+                        return@post
+                    }
+                    "FORBIDDEN" -> {
+                        call.respondError(HttpStatusCode.Forbidden, ApiErrorCode.ROOM_PERMISSION_DENIED, "You must be an accepted member of this room")
+                        return@post
+                    }
+                    "NOT_FOUND" -> {
+                        call.respondError(HttpStatusCode.NotFound, ApiErrorCode.BAD_REQUEST, "Finance goal not found")
+                        return@post
+                    }
+                    "UNAUTHORIZED" -> {
+                        call.respondError(HttpStatusCode.Unauthorized, ApiErrorCode.UNAUTHORIZED, "Unauthorized")
+                        return@post
+                    }
+                }
+
+                val multipartData = call.receiveMultipart()
+                var imageBytes: ByteArray? = null
+                multipartData.forEachPart { part ->
+                    if (part is PartData.FileItem) {
+                        imageBytes = part.streamProvider().readBytes()
+                    }
+                    part.dispose()
+                }
+
+                val rawBytes = imageBytes
+                if (rawBytes == null) {
+                    call.respondError(HttpStatusCode.BadRequest, ApiErrorCode.BAD_REQUEST, "No image file provided")
+                    return@post
+                }
+
+                val secureUrl = try {
+                    CloudinaryService.uploadFinanceGoalImage(rawBytes, goalId)
+                } catch (e: Exception) {
+                    call.respondError(HttpStatusCode.InternalServerError, ApiErrorCode.INTERNAL_SERVER_ERROR, "Failed to upload goal image: ${e.message}")
+                    return@post
+                }
+
+                val oldImageUrl = accessCheck.second
+                if (!oldImageUrl.isNullOrBlank()) {
+                    CloudinaryService.deleteImageByUrl(oldImageUrl)
+                }
+
+                val now = Instant.now().toEpochMilli()
+                dbQuery {
+                    val entity = RoomFinanceGoalEntity.findById(goalId)
+                    if (entity != null && entity.roomId == roomId) {
+                        entity.imageUrl = secureUrl
+                        entity.updatedAt = now
+                    }
+                }
+
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    com.yusufteker.planora.server.service.FcmService.sendSyncTriggerToRoomMembers(roomId, excludeUserId = currentUserId)
+                }
+
+                call.respond(HttpStatusCode.OK, mapOf("imageUrl" to secureUrl))
+            }
+
+            // 8.0.5 Ortak finans amacı fotoğrafını silme
+            delete("/{roomId}/finance/goals/{goalId}/image") {
+                val principal = call.principal<JWTPrincipal>()
+                val currentUserId = principal?.payload?.getClaim("userId")?.asInt()
+                val roomId = call.parameters["roomId"]
+                val goalId = call.parameters["goalId"]
+
+                if (currentUserId == null || roomId.isNullOrBlank() || goalId.isNullOrBlank()) {
+                    call.respondError(HttpStatusCode.Unauthorized, ApiErrorCode.UNAUTHORIZED, "Unauthorized")
+                    return@delete
+                }
+
+                val now = Instant.now().toEpochMilli()
+                val result = dbQuery {
+                    val user = UserEntity.findById(currentUserId) ?: return@dbQuery Pair("UNAUTHORIZED", null as String?)
+                    if (!user.isPremiumActive()) return@dbQuery Pair("PREMIUM_REQUIRED", null)
+                    val isMember = PlanRoomMembersTable.selectAll().where {
+                        (PlanRoomMembersTable.roomId eq roomId) and
+                            (PlanRoomMembersTable.userId eq currentUserId) and
+                            (PlanRoomMembersTable.status eq RoomMemberStatus.ACCEPTED)
+                    }.count() > 0
+                    if (!isMember) return@dbQuery Pair("FORBIDDEN", null)
+
+                    val entity = RoomFinanceGoalEntity.findById(goalId)
+                    if (entity == null || entity.roomId != roomId) return@dbQuery Pair("NOT_FOUND", null)
+
+                    val oldUrl = entity.imageUrl
+                    entity.imageUrl = null
+                    entity.updatedAt = now
+                    Pair("OK", oldUrl)
+                }
+
+                when (result.first) {
+                    "OK" -> {
+                        val oldUrl = result.second
+                        if (!oldUrl.isNullOrBlank()) {
+                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                                CloudinaryService.deleteImageByUrl(oldUrl)
+                            }
+                        }
+                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                            com.yusufteker.planora.server.service.FcmService.sendSyncTriggerToRoomMembers(roomId, excludeUserId = currentUserId)
+                        }
+                        call.respond(HttpStatusCode.OK, "Finance goal image deleted")
                     }
                     "PREMIUM_REQUIRED" -> call.respondError(HttpStatusCode.Forbidden, ApiErrorCode.FORBIDDEN, "Planora Premium is required for shared room finance")
                     "FORBIDDEN" -> call.respondError(HttpStatusCode.Forbidden, ApiErrorCode.ROOM_PERMISSION_DENIED, "You must be an accepted member of this room")
@@ -989,6 +1142,7 @@ fun Route.planRoomRoutes() {
                             estimatedValue = entity.estimatedValue,
                             currency = entity.currency,
                             note = entity.note,
+                            colorHex = entity.colorHex,
                             createdBy = entity.createdBy,
                             updatedBy = entity.updatedBy,
                             createdAt = entity.createdAt,
@@ -1032,6 +1186,7 @@ fun Route.planRoomRoutes() {
                 val cleanUnit = request.unit.trim().ifBlank { "adet" }.take(30)
                 val cleanCurrency = request.currency.trim().uppercase().ifBlank { "TRY" }.take(10)
                 val cleanNote = request.note?.trim()?.takeIf { it.isNotBlank() }?.take(500)
+                val cleanColor = request.colorHex?.trim()?.takeIf { it.isNotBlank() }?.take(20)
 
                 if (cleanCategory.isBlank() || cleanTitle.isBlank() || request.quantity < 0.0 || request.estimatedValue < 0.0) {
                     call.respondError(
@@ -1070,6 +1225,7 @@ fun Route.planRoomRoutes() {
                         it[estimatedValue] = request.estimatedValue
                         it[currency] = cleanCurrency
                         it[note] = cleanNote
+                        it[colorHex] = cleanColor
                         it[createdBy] = currentUserId
                         it[updatedBy] = currentUserId
                         it[createdAt] = now
@@ -1086,6 +1242,7 @@ fun Route.planRoomRoutes() {
                         estimatedValue = request.estimatedValue,
                         currency = cleanCurrency,
                         note = cleanNote,
+                        colorHex = cleanColor,
                         createdBy = currentUserId,
                         updatedBy = currentUserId,
                         createdAt = now,
@@ -1137,6 +1294,7 @@ fun Route.planRoomRoutes() {
                 val cleanUnit = request.unit.trim().ifBlank { "adet" }.take(30)
                 val cleanCurrency = request.currency.trim().uppercase().ifBlank { "TRY" }.take(10)
                 val cleanNote = request.note?.trim()?.takeIf { it.isNotBlank() }?.take(500)
+                val cleanColor = request.colorHex?.trim()?.takeIf { it.isNotBlank() }?.take(20)
 
                 if (cleanCategory.isBlank() || cleanTitle.isBlank() || request.quantity < 0.0 || request.estimatedValue < 0.0) {
                     call.respondError(
@@ -1176,6 +1334,7 @@ fun Route.planRoomRoutes() {
                     entity.estimatedValue = request.estimatedValue
                     entity.currency = cleanCurrency
                     entity.note = cleanNote
+                    entity.colorHex = cleanColor
                     entity.updatedBy = currentUserId
                     entity.updatedAt = now
 
@@ -1287,6 +1446,158 @@ fun Route.planRoomRoutes() {
                     )
                     else -> call.respondError(HttpStatusCode.Unauthorized, ApiErrorCode.UNAUTHORIZED, "Unauthorized")
                 }
+            }
+
+            // 8.5 Yapay zeka ile odadaki varlıkların güncel piyasa değerlerini hesaplama (On-Demand, Premium)
+            post("/{roomId}/finance/estimate-values") {
+                val principal = call.principal<JWTPrincipal>()
+                val currentUserId = principal?.payload?.getClaim("userId")?.asInt()
+                val roomId = call.parameters["roomId"]
+
+                if (currentUserId == null || roomId.isNullOrBlank()) {
+                    call.respondError(HttpStatusCode.Unauthorized, ApiErrorCode.UNAUTHORIZED, "Unauthorized")
+                    return@post
+                }
+
+                val accessResult = dbQuery {
+                    val user = UserEntity.findById(currentUserId)
+                        ?: return@dbQuery Pair<String, List<RoomFinanceItemDto>>("UNAUTHORIZED", emptyList())
+                    if (!user.isPremiumActive()) {
+                        return@dbQuery Pair<String, List<RoomFinanceItemDto>>("PREMIUM_REQUIRED", emptyList())
+                    }
+                    val isMember = PlanRoomMembersTable.selectAll().where {
+                        (PlanRoomMembersTable.roomId eq roomId) and
+                            (PlanRoomMembersTable.userId eq currentUserId) and
+                            (PlanRoomMembersTable.status eq RoomMemberStatus.ACCEPTED)
+                    }.count() > 0
+                    if (!isMember) {
+                        return@dbQuery Pair<String, List<RoomFinanceItemDto>>("FORBIDDEN", emptyList())
+                    }
+
+                    val items = RoomFinanceItemEntity.find {
+                        RoomFinanceItemsTable.roomId eq roomId
+                    }.map { entity ->
+                        RoomFinanceItemDto(
+                            id = entity.id.value,
+                            roomId = entity.roomId,
+                            category = entity.category,
+                            title = entity.title,
+                            quantity = entity.quantity,
+                            unit = entity.unit,
+                            estimatedValue = entity.estimatedValue,
+                            currency = entity.currency,
+                            note = entity.note,
+                            colorHex = entity.colorHex,
+                            createdBy = entity.createdBy,
+                            updatedBy = entity.updatedBy,
+                            createdAt = entity.createdAt,
+                            updatedAt = entity.updatedAt,
+                            isSynced = true
+                        )
+                    }
+                    Pair("OK", items)
+                }
+
+                when (accessResult.first) {
+                    "PREMIUM_REQUIRED" -> {
+                        call.respondError(HttpStatusCode.Forbidden, ApiErrorCode.FORBIDDEN, "Planora Premium is required for shared room finance")
+                        return@post
+                    }
+                    "FORBIDDEN" -> {
+                        call.respondError(HttpStatusCode.Forbidden, ApiErrorCode.ROOM_PERMISSION_DENIED, "You must be an accepted member of this room")
+                        return@post
+                    }
+                    "UNAUTHORIZED" -> {
+                        call.respondError(HttpStatusCode.Unauthorized, ApiErrorCode.UNAUTHORIZED, "Unauthorized")
+                        return@post
+                    }
+                }
+
+                val currentItems = accessResult.second
+                if (currentItems.isEmpty()) {
+                    call.respond(HttpStatusCode.OK, FinanceValuationResponse(emptyList(), 0))
+                    return@post
+                }
+
+                // Check AI quota before making the external AI call
+                val quota = com.yusufteker.planora.server.service.AiService.getUserQuota(currentUserId)
+                if (quota.dailyRemaining <= 0 || quota.weeklyRemaining <= 0) {
+                    call.respondError(
+                        HttpStatusCode.TooManyRequests,
+                        ApiErrorCode.TOO_MANY_REQUESTS,
+                        "AI usage quota exceeded"
+                    )
+                    return@post
+                }
+
+                val estimates = com.yusufteker.planora.server.service.RoomFinanceValuationService
+                    .estimateCurrentValues(currentItems)
+
+                if (estimates.isEmpty()) {
+                    call.respond(
+                        HttpStatusCode.OK,
+                        FinanceValuationResponse(updatedItems = currentItems, updatedCount = 0)
+                    )
+                    return@post
+                }
+
+                val now = Instant.now().toEpochMilli()
+                val updatedItems = dbQuery {
+                    val resultList = mutableListOf<RoomFinanceItemDto>()
+                    estimates.forEach { (itemId, newValue) ->
+                        val entity = RoomFinanceItemEntity.findById(itemId)
+                        if (entity != null && entity.roomId == roomId) {
+                            entity.estimatedValue = newValue
+                            entity.updatedBy = currentUserId
+                            entity.updatedAt = now
+                            resultList.add(
+                                RoomFinanceItemDto(
+                                    id = entity.id.value,
+                                    roomId = entity.roomId,
+                                    category = entity.category,
+                                    title = entity.title,
+                                    quantity = entity.quantity,
+                                    unit = entity.unit,
+                                    estimatedValue = entity.estimatedValue,
+                                    currency = entity.currency,
+                                    note = entity.note,
+                                    colorHex = entity.colorHex,
+                                    createdBy = entity.createdBy,
+                                    updatedBy = entity.updatedBy,
+                                    createdAt = entity.createdAt,
+                                    updatedAt = entity.updatedAt,
+                                    isSynced = true
+                                )
+                            )
+                        }
+                    }
+
+                    // Record AI usage
+                    com.yusufteker.planora.server.database.tables.AiUsageLogsTable.insert {
+                        it[userId] = currentUserId
+                        it[actionType] = "ROOM_FINANCE_VALUATION"
+                        it[createdAt] = Instant.now()
+                    }
+
+                    resultList
+                }
+
+                if (updatedItems.isNotEmpty()) {
+                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                        com.yusufteker.planora.server.service.FcmService.sendSyncTriggerToRoomMembers(
+                            roomId,
+                            excludeUserId = currentUserId
+                        )
+                    }
+                }
+
+                call.respond(
+                    HttpStatusCode.OK,
+                    FinanceValuationResponse(
+                        updatedItems = updatedItems,
+                        updatedCount = updatedItems.size
+                    )
+                )
             }
 
         }

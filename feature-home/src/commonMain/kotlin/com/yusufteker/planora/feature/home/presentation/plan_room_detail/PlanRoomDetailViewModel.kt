@@ -206,6 +206,37 @@ class PlanRoomDetailViewModel(
             is PlanRoomDetailEvent.OnCreateFinanceGoal -> createFinanceGoal(event)
             is PlanRoomDetailEvent.OnUpdateFinanceGoal -> updateFinanceGoal(event)
             is PlanRoomDetailEvent.OnDeleteFinanceGoal -> deleteFinanceGoal(event.goalId)
+            PlanRoomDetailEvent.OnEstimateFinanceValuesClick -> estimateFinanceValues()
+        }
+    }
+
+    /**
+     * Triggers on-demand AI live market valuation for all finance assets in the current room.
+     */
+    private fun estimateFinanceValues() {
+        val roomId = currentState.roomId
+        if (roomId.isBlank() || !currentState.isPremium || currentState.isEstimatingFinance) return
+        if (currentState.financeItems.isEmpty()) return
+
+        viewModelScope.launch {
+            setState { copy(isEstimatingFinance = true) }
+            val result = planRepository.estimateRoomFinanceValues(roomId)
+            setState { copy(isEstimatingFinance = false) }
+
+            result.onSuccess { response ->
+                val msg = if (response.updatedCount > 0) {
+                    getString(Res.string.room_finance_estimate_success_toast, response.updatedCount)
+                } else {
+                    getString(Res.string.room_finance_estimate_none_toast)
+                }
+                setEffect(PlanRoomDetailEffect.ShowToast(msg))
+            }.onFailure { err ->
+                setEffect(
+                    PlanRoomDetailEffect.ShowToast(
+                        err.message ?: getString(Res.string.room_finance_estimate_error_toast)
+                    )
+                )
+            }
         }
     }
 
@@ -225,6 +256,10 @@ class PlanRoomDetailViewModel(
                 )
             )
             if (result.isSuccess) {
+                val createdGoal = result.getOrNull()
+                if (event.imageBytes != null && createdGoal != null && !createdGoal.id.startsWith("local_")) {
+                    planRepository.uploadRoomFinanceGoalImage(roomId, createdGoal.id, event.imageBytes)
+                }
                 setEffect(PlanRoomDetailEffect.ShowToast(getString(Res.string.room_finance_goal_saved_toast)))
             } else {
                 setEffect(PlanRoomDetailEffect.ShowToast(result.exceptionOrNull()?.message ?: getString(Res.string.error_operation_failed)))
@@ -249,6 +284,15 @@ class PlanRoomDetailViewModel(
                 )
             )
             if (result.isSuccess) {
+                val updatedGoal = result.getOrNull()
+                val effectiveGoalId = updatedGoal?.id ?: event.goalId
+                if (!effectiveGoalId.startsWith("local_")) {
+                    if (event.imageBytes != null) {
+                        planRepository.uploadRoomFinanceGoalImage(roomId, effectiveGoalId, event.imageBytes)
+                    } else if (event.removeImage) {
+                        planRepository.deleteRoomFinanceGoalImage(roomId, effectiveGoalId)
+                    }
+                }
                 setEffect(PlanRoomDetailEffect.ShowToast(getString(Res.string.room_finance_goal_updated_toast)))
             } else {
                 setEffect(PlanRoomDetailEffect.ShowToast(result.exceptionOrNull()?.message ?: getString(Res.string.error_operation_failed)))
@@ -288,7 +332,8 @@ class PlanRoomDetailViewModel(
                     unit = event.unit,
                     estimatedValue = event.estimatedValue,
                     currency = event.currency,
-                    note = event.note
+                    note = event.note,
+                    colorHex = event.colorHex
                 )
             )
             if (result.isSuccess) {
@@ -316,7 +361,8 @@ class PlanRoomDetailViewModel(
                     unit = event.unit,
                     estimatedValue = event.estimatedValue,
                     currency = event.currency,
-                    note = event.note
+                    note = event.note,
+                    colorHex = event.colorHex
                 )
             )
             if (result.isSuccess) {
@@ -345,7 +391,8 @@ class PlanRoomDetailViewModel(
                     unit = event.item.unit,
                     estimatedValue = event.newEstimatedValue,
                     currency = event.item.currency,
-                    note = event.note ?: event.item.note
+                    note = event.note ?: event.item.note,
+                    colorHex = event.item.colorHex
                 )
             )
             if (result.isSuccess) {

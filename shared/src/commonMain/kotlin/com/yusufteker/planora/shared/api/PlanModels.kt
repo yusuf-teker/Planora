@@ -272,6 +272,7 @@ data class RoomFinanceItemDto(
     val estimatedValue: Double,
     val currency: String = "TRY",
     val note: String? = null,
+    val colorHex: String? = null,
     val createdBy: Int,
     val updatedBy: Int,
     val createdAt: Long,
@@ -291,6 +292,7 @@ data class CreateRoomFinanceItemRequest(
     val estimatedValue: Double,
     val currency: String = "TRY",
     val note: String? = null,
+    val colorHex: String? = null,
     val localId: String? = null
 )
 
@@ -305,7 +307,8 @@ data class UpdateRoomFinanceItemRequest(
     val unit: String,
     val estimatedValue: Double,
     val currency: String = "TRY",
-    val note: String? = null
+    val note: String? = null,
+    val colorHex: String? = null
 )
 
 /**
@@ -321,6 +324,7 @@ data class RoomFinanceGoalDto(
     val name: String,
     val targetAmount: Double? = null,
     val currency: String = "TRY",
+    val imageUrl: String? = null,
     val createdBy: Int,
     val createdAt: Long,
     val updatedAt: Long,
@@ -346,6 +350,20 @@ data class UpdateRoomFinanceGoalRequest(
     val name: String,
     val targetAmount: Double? = null,
     val currency: String = "TRY"
+)
+
+/**
+ * Response returned by on-demand AI live market valuation for a room's finance assets.
+ *
+ * @property updatedItems All updated [RoomFinanceItemDto] records saved on the server.
+ * @property updatedCount Number of assets whose estimated values were refreshed by AI.
+ * @property message Optional informational note from the valuation service.
+ */
+@Serializable
+data class FinanceValuationResponse(
+    val updatedItems: List<RoomFinanceItemDto> = emptyList(),
+    val updatedCount: Int = 0,
+    val message: String? = null
 )
 
 fun String.extractBaseTaskId(): String {

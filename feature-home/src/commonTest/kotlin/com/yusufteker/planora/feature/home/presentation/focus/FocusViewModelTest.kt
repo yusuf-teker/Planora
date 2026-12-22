@@ -82,6 +82,10 @@ private class FakePlanRepository : PlanRepository {
     override suspend fun createRoomFinanceGoal(roomId: String, request: com.yusufteker.planora.shared.api.CreateRoomFinanceGoalRequest): Result<com.yusufteker.planora.shared.api.RoomFinanceGoalDto> = Result.failure(UnsupportedOperationException())
     override suspend fun updateRoomFinanceGoal(roomId: String, goalId: String, request: com.yusufteker.planora.shared.api.UpdateRoomFinanceGoalRequest): Result<com.yusufteker.planora.shared.api.RoomFinanceGoalDto> = Result.failure(UnsupportedOperationException())
     override suspend fun deleteRoomFinanceGoal(roomId: String, goalId: String): Result<Unit> = Result.success(Unit)
+    override suspend fun uploadRoomFinanceGoalImage(roomId: String, goalId: String, imageBytes: ByteArray): Result<String> = Result.success("")
+    override suspend fun deleteRoomFinanceGoalImage(roomId: String, goalId: String): Result<Unit> = Result.success(Unit)
+    override suspend fun estimateRoomFinanceValues(roomId: String): Result<com.yusufteker.planora.shared.api.FinanceValuationResponse> =
+        Result.success(com.yusufteker.planora.shared.api.FinanceValuationResponse(emptyList(), 0))
 }
 
 /**

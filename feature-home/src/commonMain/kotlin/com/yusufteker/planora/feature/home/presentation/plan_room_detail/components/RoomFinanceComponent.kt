@@ -1,7 +1,12 @@
 package com.yusufteker.planora.feature.home.presentation.plan_room_detail.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,8 +18,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -27,12 +37,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import coil3.compose.AsyncImage
 import com.yusufteker.planora.core.theme.premiumColor
+import com.yusufteker.planora.core.ui.components.ImageCropDialog
+import com.yusufteker.planora.core.ui.components.clearFocusOnTap
+import com.yusufteker.planora.core.ui.components.getOptimizedCloudinaryUrl
+import com.yusufteker.planora.core.ui.components.rememberAppImagePickerLauncher
 import com.yusufteker.planora.shared.api.RoomFinanceGoalDto
 import com.yusufteker.planora.shared.api.RoomFinanceItemDto
 import com.yusufteker.planora.shared.api.UserProfileResponse
@@ -44,27 +62,55 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 private val SupportedCurrencies = listOf("TRY", "USD", "EUR")
-private val GoalReachedGreen = Color(0xFF2E7D32)
+private val GoalReachedGreen = Color(0xFF16A34A)
+
+/**
+ * Curated, high-contrast palette for tagging shared finance assets (e.g., Gold = Yellow, BIM = Red).
+ */
+private val AssetColorPalette: List<Pair<String, Color>> = listOf(
+    "#EAB308" to Color(0xFFEAB308), // Altın Sarı
+    "#E53935" to Color(0xFFE53935), // Kırmızı
+    "#2563EB" to Color(0xFF2563EB), // Mavi
+    "#16A34A" to Color(0xFF16A34A), // Yeşil
+    "#7C3AED" to Color(0xFF7C3AED), // Mor
+    "#EA580C" to Color(0xFFEA580C), // Turuncu
+    "#0891B2" to Color(0xFF0891B2), // Turkuaz
+    "#DB2777" to Color(0xFFDB2777)  // Pembe
+)
+
+private data class PurposeSection(
+    val name: String,
+    val goal: RoomFinanceGoalDto?,
+    val items: List<RoomFinanceItemDto>
+)
+
+private data class ColoredBarSegment(
+    val fraction: Float,
+    val color: Color
+)
 
 /**
  * Shared Room Finance / Savings tab content inside [PlanRoomDetailScreen].
  *
- * Displays a Premium paywall gate for free users. For Premium users, presents a calm,
- * grouped overview of shared purposes/goals (with optional target amounts and progress bars)
- * and their assets/savings items, plus bottom sheets/dialogs for creating purposes,
- * adding items, topping up existing items, editing, and deleting.
+ * Displays a Premium paywall gate for free users. For Premium users, presents an inline
+ * portfolio overview grouped by purpose/goal (with no separate detail screen). Each purpose
+ * card renders a multi-colored stacked progress bar (relative to optional goal target or 100%
+ * composition) and lists all assets sorted largest-first with per-asset color accents,
+ * share percentages, and individual proportional progress bars.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RoomFinanceComponent(
     isPremium: Boolean,
     isLoading: Boolean,
+    isEstimating: Boolean = false,
     goals: List<RoomFinanceGoalDto>,
     items: List<RoomFinanceItemDto>,
     memberProfiles: Map<Int, UserProfileResponse>,
     onUpgradeClick: () -> Unit,
-    onCreateGoal: (name: String, targetAmount: Double?, currency: String) -> Unit,
-    onUpdateGoal: (goalId: String, name: String, targetAmount: Double?, currency: String) -> Unit,
+    onEstimateValuesClick: () -> Unit = {},
+    onCreateGoal: (name: String, targetAmount: Double?, currency: String, imageBytes: ByteArray?) -> Unit,
+    onUpdateGoal: (goalId: String, name: String, targetAmount: Double?, currency: String, imageBytes: ByteArray?, removeImage: Boolean) -> Unit,
     onDeleteGoal: (goalId: String) -> Unit,
     onCreateItem: (
         category: String,
@@ -73,7 +119,8 @@ fun RoomFinanceComponent(
         unit: String,
         estimatedValue: Double,
         currency: String,
-        note: String?
+        note: String?,
+        colorHex: String?
     ) -> Unit,
     onUpdateItem: (
         itemId: String,
@@ -83,7 +130,8 @@ fun RoomFinanceComponent(
         unit: String,
         estimatedValue: Double,
         currency: String,
-        note: String?
+        note: String?,
+        colorHex: String?
     ) -> Unit,
     onAddToItem: (
         item: RoomFinanceItemDto,
@@ -100,10 +148,13 @@ fun RoomFinanceComponent(
 
     var isAddItemSheetOpen by remember { mutableStateOf(false) }
     var preselectedCategoryForAdd by remember { mutableStateOf<String?>(null) }
+    var lockedCategoryForAdd by remember { mutableStateOf<String?>(null) }
     var selectedItemForSheet by remember { mutableStateOf<RoomFinanceItemDto?>(null) }
     var isCreateGoalDialogOpen by remember { mutableStateOf(false) }
     var prefillGoalNameForCreate by remember { mutableStateOf<String?>(null) }
     var goalToEdit by remember { mutableStateOf<RoomFinanceGoalDto?>(null) }
+    var previewPhotoUrl by remember { mutableStateOf<String?>(null) }
+    var openedPurposeKey by remember { mutableStateOf<String?>(null) }
 
     val defaultInvestment = stringResource(Res.string.room_finance_category_investment)
     val defaultVacation = stringResource(Res.string.room_finance_category_vacation)
@@ -116,7 +167,7 @@ fun RoomFinanceComponent(
         (goalNames + itemCats).distinctBy { it.lowercase() }
     }
 
-    // Selectable chips inside Add/Edit Asset sheet: default presets + room's saved goals + item categories
+    // Selectable chips inside Add/Edit Asset sheet: defaults + room's saved goals + item categories
     val selectablePurposes = remember(goals, items, defaultInvestment, defaultVacation, defaultSavings) {
         val goalNames = goals.map { it.name.trim() }.filter { it.isNotBlank() }
         val itemCats = items.map { it.category.trim() }.filter { it.isNotBlank() }
@@ -132,7 +183,7 @@ fun RoomFinanceComponent(
         items.groupBy { it.category.trim().lowercase() }
     }
 
-    // Build ordered sections for the main list
+    // Build ordered sections; items within each section are sorted largest-value first
     val sections = remember(goals, items, activePurposes) {
         activePurposes.map { purposeName ->
             val key = purposeName.lowercase()
@@ -140,6 +191,7 @@ fun RoomFinanceComponent(
                 name = purposeName,
                 goal = goalsByLowerName[key],
                 items = itemsByLowerCategory[key].orEmpty()
+                    .sortedByDescending { it.estimatedValue }
             )
         }
     }
@@ -151,157 +203,255 @@ fun RoomFinanceComponent(
             .sortedBy { SupportedCurrencies.indexOf(it.key).let { idx -> if (idx == -1) 99 else idx } }
     }
 
+    val overallPortfolioSegments = remember(items) {
+        val sorted = items.filter { it.estimatedValue > 0.0 }.sortedByDescending { it.estimatedValue }
+        val sum = sorted.sumOf { it.estimatedValue }
+        if (sum <= 0.0) emptyList()
+        else sorted.mapIndexed { idx, item ->
+            ColoredBarSegment(
+                fraction = (item.estimatedValue / sum).toFloat().coerceIn(0f, 1f),
+                color = resolveAssetColor(item.colorHex, item.title, idx)
+            )
+        }
+    }
+
+    val activeOpenedSection = remember(sections, openedPurposeKey) {
+        openedPurposeKey?.let { key ->
+            sections.firstOrNull { it.name.lowercase() == key }
+        }
+    }
+
+    // If the opened purpose was deleted, return to overview list
+    LaunchedEffect(openedPurposeKey, activeOpenedSection) {
+        if (openedPurposeKey != null && activeOpenedSection == null) {
+            openedPurposeKey = null
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // 1. Summary Header Card
-            item(key = "finance_summary_card") {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                    modifier = Modifier.fillMaxWidth()
+        AnimatedContent(
+            targetState = activeOpenedSection,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "finance_overview_detail_transition"
+        ) { detailSection ->
+            if (detailSection != null) {
+                PurposeDetailView(
+                    section = detailSection,
+                    memberProfiles = memberProfiles,
+                    onBackClick = { openedPurposeKey = null },
+                    onEditGoalClick = {
+                        if (detailSection.goal != null) {
+                            goalToEdit = detailSection.goal
+                        } else {
+                            prefillGoalNameForCreate = detailSection.name
+                            isCreateGoalDialogOpen = true
+                        }
+                    },
+                    onQuickAddItemClick = {
+                        lockedCategoryForAdd = detailSection.name
+                        preselectedCategoryForAdd = detailSection.name
+                        isAddItemSheetOpen = true
+                    },
+                    onPhotoClick = { url -> previewPhotoUrl = url },
+                    onItemClick = { item -> selectedItemForSheet = item }
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                    // 1. Portfolio Summary Header Card
+                    item(key = "finance_summary_card") {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(Res.string.room_finance_estimated_total),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                if (totalsByCurrency.isEmpty()) {
-                                    Text(
-                                        text = formatCurrencyAmount(0.0, "TRY"),
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                } else {
-                                    totalsByCurrency.forEachIndexed { index, (currency, total) ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "~${formatCurrencyAmount(total, currency)}",
-                                            style = if (index == 0) {
-                                                MaterialTheme.typography.headlineSmall
-                                            } else {
-                                                MaterialTheme.typography.titleMedium
-                                            },
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            text = stringResource(Res.string.room_finance_estimated_total),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        if (totalsByCurrency.isEmpty()) {
+                                            Text(
+                                                text = formatCurrencyAmount(0.0, "TRY"),
+                                                style = MaterialTheme.typography.headlineSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        } else {
+                                            totalsByCurrency.forEachIndexed { index, (currency, total) ->
+                                                Text(
+                                                    text = "~${formatCurrencyAmount(total, currency)}",
+                                                    style = if (index == 0) {
+                                                        MaterialTheme.typography.headlineSmall
+                                                    } else {
+                                                        MaterialTheme.typography.titleMedium
+                                                    },
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                        }
+                                        if (items.isNotEmpty()) {
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = stringResource(
+                                                    Res.string.room_finance_summary_counts,
+                                                    sections.size,
+                                                    items.size
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            lockedCategoryForAdd = null
+                                            preselectedCategoryForAdd = selectablePurposes.firstOrNull()
+                                            isAddItemSheetOpen = true
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = stringResource(Res.string.room_finance_add_item),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
                                         )
                                     }
                                 }
-                            }
 
-                            Button(
-                                onClick = {
-                                    preselectedCategoryForAdd = selectablePurposes.firstOrNull()
-                                    isAddItemSheetOpen = true
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(Res.string.room_finance_add_item),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-
-                        if (isLoading && sections.isEmpty()) {
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp))
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 2. Empty State or Purpose Sections
-            if (sections.isEmpty() && !isLoading) {
-                item(key = "finance_empty_state") {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(52.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.AccountBalanceWallet,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-                            Text(
-                                text = stringResource(Res.string.room_finance_empty_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                text = stringResource(Res.string.room_finance_empty_desc),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                }
-            } else {
-                sections.forEach { section ->
-                    item(key = "purpose_section_${section.name.lowercase()}") {
-                        PurposeGroupCard(
-                            section = section,
-                            memberProfiles = memberProfiles,
-                            onEditGoalClick = {
-                                if (section.goal != null) {
-                                    goalToEdit = section.goal
-                                } else {
-                                    prefillGoalNameForCreate = section.name
-                                    isCreateGoalDialogOpen = true
+                                // Overall multi-colored portfolio breakdown bar
+                                if (overallPortfolioSegments.isNotEmpty()) {
+                                    StackedColoredProgressBar(
+                                        segments = overallPortfolioSegments,
+                                        height = 8.dp
+                                    )
                                 }
-                            },
-                            onQuickAddItemClick = {
-                                preselectedCategoryForAdd = section.name
-                                isAddItemSheetOpen = true
-                            },
-                            onItemClick = { item -> selectedItemForSheet = item }
-                        )
+
+                                // On-demand AI live market value calculation button (only runs when clicked)
+                                if (items.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = onEstimateValuesClick,
+                                        enabled = !isEstimating,
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        if (isEstimating) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = stringResource(Res.string.room_finance_estimating_values),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Default.AutoAwesome,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = stringResource(Res.string.room_finance_estimate_values_cta),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (isLoading && sections.isEmpty()) {
+                                    LinearProgressIndicator(
+                                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp))
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. Empty State or Compact Purpose Summary Cards
+                    if (sections.isEmpty() && !isLoading) {
+                        item(key = "finance_empty_state") {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 24.dp, vertical = 32.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(52.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AccountBalanceWallet,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(26.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = stringResource(Res.string.room_finance_empty_title),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Text(
+                                        text = stringResource(Res.string.room_finance_empty_desc),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        sections.forEach { section ->
+                            item(key = "purpose_summary_${section.name.lowercase()}") {
+                                CompactPurposeSummaryCard(
+                                    section = section,
+                                    onClick = { openedPurposeKey = section.name.lowercase() }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -313,24 +463,30 @@ fun RoomFinanceComponent(
             selectablePurposes = selectablePurposes,
             goalsByLowerName = goalsByLowerName,
             initialCategory = preselectedCategoryForAdd,
-            onDismiss = { isAddItemSheetOpen = false },
+            lockedCategory = lockedCategoryForAdd,
+            nextDefaultColorHex = AssetColorPalette[items.size % AssetColorPalette.size].first,
+            onDismiss = {
+                isAddItemSheetOpen = false
+                lockedCategoryForAdd = null
+            },
             onRequestNewGoal = {
                 prefillGoalNameForCreate = null
                 isCreateGoalDialogOpen = true
             },
-            onSave = { category, title, quantity, unit, estimatedValue, currency, note, goalTargetAmount ->
+            onSave = { category, title, quantity, unit, estimatedValue, currency, note, colorHex, goalTargetAmount ->
                 isAddItemSheetOpen = false
+                lockedCategoryForAdd = null
                 val existingGoal = goalsByLowerName[category.trim().lowercase()]
                 if (goalTargetAmount != null && goalTargetAmount > 0.0) {
                     if (existingGoal != null) {
                         if (existingGoal.targetAmount != goalTargetAmount || existingGoal.currency != currency) {
-                            onUpdateGoal(existingGoal.id, existingGoal.name, goalTargetAmount, currency)
+                            onUpdateGoal(existingGoal.id, existingGoal.name, goalTargetAmount, currency, null, false)
                         }
                     } else {
-                        onCreateGoal(category, goalTargetAmount, currency)
+                        onCreateGoal(category, goalTargetAmount, currency, null)
                     }
                 }
-                onCreateItem(category, title, quantity, unit, estimatedValue, currency, note)
+                onCreateItem(category, title, quantity, unit, estimatedValue, currency, note, colorHex)
             }
         )
     }
@@ -348,9 +504,9 @@ fun RoomFinanceComponent(
                 selectedItemForSheet = null
                 onAddToItem(activeItem, addedQty, newEstValue, note)
             },
-            onUpdateItem = { category, title, quantity, unit, estimatedValue, currency, note ->
+            onUpdateItem = { category, title, quantity, unit, estimatedValue, currency, note, colorHex ->
                 selectedItemForSheet = null
-                onUpdateItem(activeItem.id, category, title, quantity, unit, estimatedValue, currency, note)
+                onUpdateItem(activeItem.id, category, title, quantity, unit, estimatedValue, currency, note, colorHex)
             },
             onDeleteItem = {
                 selectedItemForSheet = null
@@ -367,11 +523,11 @@ fun RoomFinanceComponent(
                 isCreateGoalDialogOpen = false
                 prefillGoalNameForCreate = null
             },
-            onSave = { name, targetAmount, currency ->
+            onSave = { name, targetAmount, currency, imageBytes, _ ->
                 isCreateGoalDialogOpen = false
                 prefillGoalNameForCreate = null
                 preselectedCategoryForAdd = name
-                onCreateGoal(name, targetAmount, currency)
+                onCreateGoal(name, targetAmount, currency, imageBytes)
             },
             onDelete = null
         )
@@ -382,35 +538,125 @@ fun RoomFinanceComponent(
             existingGoal = editingGoal,
             initialName = null,
             onDismiss = { goalToEdit = null },
-            onSave = { name, targetAmount, currency ->
+            onSave = { name, targetAmount, currency, imageBytes, removeImage ->
+                val wasOpened = openedPurposeKey == editingGoal.name.lowercase()
                 goalToEdit = null
-                onUpdateGoal(editingGoal.id, name, targetAmount, currency)
+                if (wasOpened) {
+                    openedPurposeKey = name.trim().lowercase()
+                }
+                onUpdateGoal(editingGoal.id, name, targetAmount, currency, imageBytes, removeImage)
             },
             onDelete = {
+                val wasOpened = openedPurposeKey == editingGoal.name.lowercase()
                 goalToEdit = null
+                if (wasOpened) {
+                    openedPurposeKey = null
+                }
                 onDeleteGoal(editingGoal.id)
             }
         )
     }
+
+    previewPhotoUrl?.let { url ->
+        Dialog(onDismissRequest = { previewPhotoUrl = null }) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    AsyncImage(
+                        model = getOptimizedCloudinaryUrl(url),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(4f / 3f)
+                            .clip(RoundedCornerShape(16.dp))
+                    )
+                    IconButton(
+                        onClick = { previewPhotoUrl = null },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.55f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(Res.string.action_close),
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
-private data class PurposeSection(
-    val name: String,
-    val goal: RoomFinanceGoalDto?,
-    val items: List<RoomFinanceItemDto>
-)
-
+/**
+ * Multi-colored horizontal stacked progress bar.
+ *
+ * Renders each [ColoredBarSegment] sequentially with its exact proportional width against
+ * the full track. If the sum of fractions is less than 1f (e.g. partial progress toward a goal),
+ * the remainder shows the subtle background track.
+ */
 @Composable
-private fun PurposeGroupCard(
+private fun StackedColoredProgressBar(
+    segments: List<ColoredBarSegment>,
+    height: Dp = 8.dp,
+    modifier: Modifier = Modifier
+) {
+    val totalFraction = segments.sumOf { it.fraction.toDouble() }.toFloat().coerceAtLeast(0f)
+    val scale = if (totalFraction > 1f) 1f / totalFraction else 1f
+    val remaining = (1f - (totalFraction * scale)).coerceIn(0f, 1f)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(RoundedCornerShape(999.dp))
+            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
+        horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+    ) {
+        segments.forEach { seg ->
+            val w = (seg.fraction * scale).coerceAtLeast(0f)
+            if (w > 0.002f) {
+                Box(
+                    modifier = Modifier
+                        .weight(w)
+                        .fillMaxHeight()
+                        .background(seg.color)
+                )
+            }
+        }
+        if (remaining > 0.002f) {
+            Spacer(modifier = Modifier.weight(remaining))
+        }
+    }
+}
+
+/**
+ * Compact overview card for a finance purpose/goal in the main Finance list.
+ *
+ * Displays an optional square photo thumbnail on the left, purpose title & amount/percentage on
+ * the top-right, and a multi-colored stacked progress bar underneath. Tapping opens [PurposeDetailView].
+ */
+@Composable
+private fun CompactPurposeSummaryCard(
     section: PurposeSection,
-    memberProfiles: Map<Int, UserProfileResponse>,
-    onEditGoalClick: () -> Unit,
-    onQuickAddItemClick: () -> Unit,
-    onItemClick: (RoomFinanceItemDto) -> Unit
+    onClick: () -> Unit
 ) {
     val goal = section.goal
+    val goalImg = goal?.imageUrl?.takeIf { it.isNotBlank() }
     val targetAmount = goal?.targetAmount?.takeIf { it > 0.0 }
     val targetCurrency = goal?.currency?.uppercase() ?: "TRY"
+
+    val totalValueInSection = remember(section.items) {
+        section.items.sumOf { it.estimatedValue }
+    }
 
     val categoryTotals = remember(section.items) {
         section.items
@@ -418,7 +664,6 @@ private fun PurposeGroupCard(
             .mapValues { (_, list) -> list.sumOf { it.estimatedValue } }
     }
 
-    // Progress is calculated against items matching the goal's currency (or total if all items share one currency)
     val progressCurrent = remember(section.items, targetCurrency) {
         val matchingCurrencySum = section.items
             .filter { it.currency.uppercase() == targetCurrency }
@@ -430,19 +675,59 @@ private fun PurposeGroupCard(
         }
     }
 
+    val stackedSegments = remember(section.items, targetAmount, totalValueInSection) {
+        val denominator = when {
+            targetAmount != null && targetAmount > 0.0 -> maxOf(targetAmount, totalValueInSection)
+            totalValueInSection > 0.0 -> totalValueInSection
+            else -> 0.0
+        }
+        if (denominator <= 0.0) {
+            emptyList()
+        } else {
+            section.items.mapIndexedNotNull { idx, item ->
+                if (item.estimatedValue <= 0.0) null
+                else ColoredBarSegment(
+                    fraction = (item.estimatedValue / denominator).toFloat().coerceIn(0f, 1f),
+                    color = resolveAssetColor(item.colorHex, item.title, idx)
+                )
+            }
+        }
+    }
+
     Surface(
+        onClick = onClick,
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Purpose Header + Optional Goal Progress
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Left square photo (if set)
+            if (goalImg != null) {
+                AsyncImage(
+                    model = getOptimizedCloudinaryUrl(goalImg),
+                    contentDescription = section.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(62.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            RoundedCornerShape(12.dp)
+                        )
+                )
+            }
+
+            // Right side: Title on top, progress bar & meta below
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
@@ -450,149 +735,342 @@ private fun PurposeGroupCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = section.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        IconButton(
-                            onClick = onEditGoalClick,
-                            modifier = Modifier.size(26.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (goal != null) Icons.Default.Edit else Icons.Default.Flag,
-                                contentDescription = stringResource(Res.string.room_finance_edit_goal_title),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (targetAmount == null && categoryTotals.isNotEmpty()) {
-                            Text(
-                                text = categoryTotals.entries.joinToString(" · ") { (cur, sum) ->
-                                    "~${formatCurrencyAmount(sum, cur)}"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Surface(
-                            onClick = onQuickAddItemClick,
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                            modifier = Modifier.size(26.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = stringResource(Res.string.room_finance_add_item),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (targetAmount != null) {
-                    val rawRatio = (progressCurrent / targetAmount).toFloat()
-                    val clampedProgress = rawRatio.coerceIn(0f, 1f)
-                    val percentInt = (rawRatio * 100f).roundToInt().coerceAtLeast(0)
-                    val isReached = rawRatio >= 1f
-                    val barColor = if (isReached) GoalReachedGreen else MaterialTheme.colorScheme.primary
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Flag,
-                                contentDescription = null,
-                                tint = barColor,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "~${formatCurrencyAmount(progressCurrent, targetCurrency)} / ${formatCurrencyAmount(targetAmount, targetCurrency)}",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Text(
-                            text = "%$percentInt",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = barColor
-                        )
-                    }
-
-                    LinearProgressIndicator(
-                        progress = { clampedProgress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(7.dp)
-                            .clip(RoundedCornerShape(999.dp)),
-                        color = barColor,
-                        trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                    Text(
+                        text = section.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
                     )
-                }
-            }
 
-            // Items list inside this purpose
-            if (section.items.isEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onQuickAddItemClick)
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                    if (targetAmount != null) {
+                        val rawRatio = (progressCurrent / targetAmount).toFloat()
+                        val percentInt = (rawRatio * 100f).roundToInt().coerceAtLeast(0)
+                        val accentColor = if (rawRatio >= 1f) GoalReachedGreen else MaterialTheme.colorScheme.primary
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = accentColor.copy(alpha = 0.14f)
+                        ) {
+                            Text(
+                                text = "%$percentInt",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = accentColor,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    } else if (categoryTotals.isNotEmpty()) {
+                        Text(
+                            text = categoryTotals.entries.joinToString(" · ") { (cur, sum) ->
+                                "~${formatCurrencyAmount(sum, cur)}"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(4.dp))
                     Icon(
-                        imageVector = Icons.Default.Add,
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(20.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                }
+
+                StackedColoredProgressBar(
+                    segments = stackedSegments,
+                    height = 8.dp
+                )
+
+                if (targetAmount != null) {
                     Text(
-                        text = stringResource(Res.string.room_finance_goal_empty_items_hint),
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "~${formatCurrencyAmount(progressCurrent, targetCurrency)} / ${formatCurrencyAmount(targetAmount, targetCurrency)}",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            } else {
-                section.items.forEachIndexed { index, item ->
-                    val updaterName = memberProfiles[item.updatedBy]?.name
-                    FinanceItemRow(
-                        item = item,
-                        updaterName = updaterName,
-                        onClick = { onItemClick(item) }
+            }
+        }
+    }
+}
+
+/**
+ * Detailed view for a single finance purpose/goal, opened when tapping a [CompactPurposeSummaryCard].
+ *
+ * Displays a back header, optional cover photo, stacked goal progress bar, the full sorted list of
+ * assets with per-asset colored progress bars, and a clean bottom button to add another asset.
+ */
+@Composable
+private fun PurposeDetailView(
+    section: PurposeSection,
+    memberProfiles: Map<Int, UserProfileResponse>,
+    onBackClick: () -> Unit,
+    onEditGoalClick: () -> Unit,
+    onQuickAddItemClick: () -> Unit,
+    onPhotoClick: (String) -> Unit,
+    onItemClick: (RoomFinanceItemDto) -> Unit
+) {
+    val goal = section.goal
+    val goalImg = goal?.imageUrl?.takeIf { it.isNotBlank() }
+    val targetAmount = goal?.targetAmount?.takeIf { it > 0.0 }
+    val targetCurrency = goal?.currency?.uppercase() ?: "TRY"
+
+    val categoryTotals = remember(section.items) {
+        section.items
+            .groupBy { it.currency.uppercase() }
+            .mapValues { (_, list) -> list.sumOf { it.estimatedValue } }
+    }
+
+    val totalValueInSection = remember(section.items) {
+        section.items.sumOf { it.estimatedValue }
+    }
+
+    val progressCurrent = remember(section.items, targetCurrency) {
+        val matchingCurrencySum = section.items
+            .filter { it.currency.uppercase() == targetCurrency }
+            .sumOf { it.estimatedValue }
+        if (matchingCurrencySum > 0.0 || section.items.isEmpty()) {
+            matchingCurrencySum
+        } else {
+            section.items.sumOf { it.estimatedValue }
+        }
+    }
+
+    val stackedSegments = remember(section.items, targetAmount, totalValueInSection) {
+        val denominator = when {
+            targetAmount != null && targetAmount > 0.0 -> maxOf(targetAmount, totalValueInSection)
+            totalValueInSection > 0.0 -> totalValueInSection
+            else -> 0.0
+        }
+        if (denominator <= 0.0) {
+            emptyList()
+        } else {
+            section.items.mapIndexedNotNull { idx, item ->
+                if (item.estimatedValue <= 0.0) null
+                else ColoredBarSegment(
+                    fraction = (item.estimatedValue / denominator).toFloat().coerceIn(0f, 1f),
+                    color = resolveAssetColor(item.colorHex, item.title, idx)
+                )
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // 1. Detail Header Row (Back + Title + Edit Goal)
+        item(key = "purpose_detail_header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    IconButton(onClick = onBackClick) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(Res.string.back)
+                        )
+                    }
+                    Text(
+                        text = section.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    if (index < section.items.lastIndex) {
+                }
+
+                IconButton(onClick = onEditGoalClick) {
+                    Icon(
+                        imageVector = if (goal != null) Icons.Default.Edit else Icons.Default.Flag,
+                        contentDescription = stringResource(Res.string.room_finance_edit_goal_title),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+
+        // 2. Goal Summary Card (Photo + Target Progress + Multi-Color Stacked Bar)
+        item(key = "purpose_detail_summary") {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (goalImg != null) {
+                        AsyncImage(
+                            model = getOptimizedCloudinaryUrl(goalImg),
+                            contentDescription = section.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(148.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onPhotoClick(goalImg) }
+                        )
+                    }
+
+                    if (targetAmount != null) {
+                        val rawRatio = (progressCurrent / targetAmount).toFloat()
+                        val percentInt = (rawRatio * 100f).roundToInt().coerceAtLeast(0)
+                        val isReached = rawRatio >= 1f
+                        val accentColor = if (isReached) GoalReachedGreen else MaterialTheme.colorScheme.primary
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Flag,
+                                    contentDescription = null,
+                                    tint = accentColor,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "~${formatCurrencyAmount(progressCurrent, targetCurrency)} / ${formatCurrencyAmount(targetAmount, targetCurrency)}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = accentColor.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = "%$percentInt",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accentColor,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    } else if (categoryTotals.isNotEmpty()) {
+                        Text(
+                            text = categoryTotals.entries.joinToString(" · ") { (cur, sum) ->
+                                "~${formatCurrencyAmount(sum, cur)}"
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    StackedColoredProgressBar(
+                        segments = stackedSegments,
+                        height = 9.dp
+                    )
+                }
+            }
+        }
+
+        // 3. Sorted Assets List with Per-Asset Colored Progress Bars
+        item(key = "purpose_detail_assets") {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (section.items.isEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onQuickAddItemClick)
+                                .padding(horizontal = 14.dp, vertical = 20.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(Res.string.room_finance_goal_empty_items_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    } else {
+                        section.items.forEachIndexed { index, item ->
+                            val updaterName = memberProfiles[item.updatedBy]?.name
+                            val assetColor = resolveAssetColor(item.colorHex, item.title, index)
+                            val shareFraction = if (totalValueInSection > 0.0) {
+                                (item.estimatedValue / totalValueInSection).toFloat().coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                            val sharePercent = (shareFraction * 100f).roundToInt()
+
+                            FinanceAssetProgressRow(
+                                item = item,
+                                assetColor = assetColor,
+                                shareFraction = shareFraction,
+                                sharePercent = sharePercent,
+                                updaterName = updaterName,
+                                onClick = { onItemClick(item) }
+                            )
+
+                            if (index < section.items.lastIndex) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                )
+                            }
+                        }
+
                         HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 14.dp),
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                         )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onQuickAddItemClick)
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(Res.string.room_finance_add_another_to_goal),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
             }
@@ -600,57 +1078,100 @@ private fun PurposeGroupCard(
     }
 }
 
+/**
+ * Single asset row inside a purpose card, displaying its chosen color dot, title, quantity,
+ * estimated value, share percentage badge, and an individual proportional progress bar.
+ */
 @Composable
-private fun FinanceItemRow(
+private fun FinanceAssetProgressRow(
     item: RoomFinanceItemDto,
+    assetColor: Color,
+    shareFraction: Float,
+    sharePercent: Int,
     updaterName: String?,
     onClick: () -> Unit
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            modifier = Modifier.weight(1f).padding(end = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${formatQuantity(item.quantity)} ${item.unit}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            val metaLine = listOfNotNull(
-                item.note?.takeIf { it.isNotBlank() },
-                updaterName
-            ).joinToString(" · ")
-            if (metaLine.isNotBlank()) {
-                Text(
-                    text = metaLine,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            Row(
+                modifier = Modifier.weight(1f).padding(end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .clip(CircleShape)
+                        .background(assetColor)
                 )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val subtitleParts = buildList {
+                        add("${formatQuantity(item.quantity)} ${item.unit}")
+                        item.note?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        updaterName?.takeIf { it.isNotBlank() }?.let { add(it) }
+                    }
+                    Text(
+                        text = subtitleParts.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = "~${formatCurrencyAmount(item.estimatedValue, item.currency)}",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = assetColor.copy(alpha = 0.14f)
+                ) {
+                    Text(
+                        text = "%$sharePercent",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = assetColor,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                    )
+                }
             }
         }
 
-        Text(
-            text = "~${formatCurrencyAmount(item.estimatedValue, item.currency)}",
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
+        // Individual proportional progress bar reflecting this asset's share within its purpose
+        LinearProgressIndicator(
+            progress = { shareFraction.coerceIn(0f, 1f) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(999.dp)),
+            color = assetColor,
+            trackColor = assetColor.copy(alpha = 0.14f)
         )
     }
 }
@@ -758,7 +1279,7 @@ private fun FinanceGoalDialog(
     existingGoal: RoomFinanceGoalDto?,
     initialName: String? = null,
     onDismiss: () -> Unit,
-    onSave: (name: String, targetAmount: Double?, currency: String) -> Unit,
+    onSave: (name: String, targetAmount: Double?, currency: String, imageBytes: ByteArray?, removeImage: Boolean) -> Unit,
     onDelete: (() -> Unit)?
 ) {
     val defaultInvestment = stringResource(Res.string.room_finance_category_investment)
@@ -774,6 +1295,21 @@ private fun FinanceGoalDialog(
     }
     var currency by remember(existingGoal) { mutableStateOf(existingGoal?.currency ?: "TRY") }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    var pendingRawImageBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var selectedCroppedImageBytes by remember(existingGoal) { mutableStateOf<ByteArray?>(null) }
+    var removeExistingImage by remember(existingGoal) { mutableStateOf(false) }
+
+    val imagePickerLauncher = rememberAppImagePickerLauncher(
+        onResult = { bytes ->
+            if (bytes != null) {
+                pendingRawImageBytes = bytes
+            }
+        }
+    )
+
+    val hasVisibleImage = selectedCroppedImageBytes != null ||
+        (!removeExistingImage && !existingGoal?.imageUrl.isNullOrBlank())
 
     val parsedTarget = if (targetText.isBlank()) null else parseDecimalInput(targetText)
     val targetIsValid = targetText.isBlank() || (parsedTarget != null && parsedTarget > 0.0)
@@ -807,18 +1343,122 @@ private fun FinanceGoalDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier
+                    .clearFocusOnTap()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Optional Goal Cover Photo Picker
+                Surface(
+                    onClick = { imagePickerLauncher.launch() },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (hasVisibleImage) 128.dp else 64.dp)
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        when {
+                            selectedCroppedImageBytes != null -> {
+                                AsyncImage(
+                                    model = selectedCroppedImageBytes,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            !removeExistingImage && !existingGoal?.imageUrl.isNullOrBlank() -> {
+                                AsyncImage(
+                                    model = getOptimizedCloudinaryUrl(existingGoal!!.imageUrl!!),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            else -> {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CameraAlt,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(Res.string.room_finance_goal_photo_add),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+
+                        if (hasVisibleImage) {
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Surface(
+                                    onClick = { imagePickerLauncher.launch() },
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.6f),
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.CameraAlt,
+                                            contentDescription = stringResource(Res.string.room_finance_goal_photo_change),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    onClick = {
+                                        selectedCroppedImageBytes = null
+                                        removeExistingImage = true
+                                    },
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.6f),
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = stringResource(Res.string.room_finance_goal_photo_remove),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text(stringResource(Res.string.room_finance_category_label)) },
-                    placeholder = { Text(stringResource(Res.string.room_finance_category_placeholder)) },
+                    placeholder = {
+                        Text(
+                            text = stringResource(Res.string.room_finance_category_placeholder),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                        )
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                if (existingGoal == null) {
+                if (existingGoal == null && initialName.isNullOrBlank()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(quickSuggestions) { suggestion ->
                             FilterChip(
@@ -834,7 +1474,12 @@ private fun FinanceGoalDialog(
                     value = targetText,
                     onValueChange = { targetText = it },
                     label = { Text(stringResource(Res.string.room_finance_goal_target_label)) },
-                    placeholder = { Text(stringResource(Res.string.room_finance_goal_target_placeholder)) },
+                    placeholder = {
+                        Text(
+                            text = stringResource(Res.string.room_finance_goal_target_placeholder),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                        )
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
@@ -856,7 +1501,13 @@ private fun FinanceGoalDialog(
             Button(
                 onClick = {
                     if (isValid) {
-                        onSave(name.trim(), parsedTarget, currency)
+                        onSave(
+                            name.trim(),
+                            parsedTarget,
+                            currency,
+                            selectedCroppedImageBytes,
+                            removeExistingImage
+                        )
                     }
                 },
                 enabled = isValid
@@ -870,6 +1521,19 @@ private fun FinanceGoalDialog(
             }
         }
     )
+
+    pendingRawImageBytes?.let { rawBytes ->
+        ImageCropDialog(
+            imageBytes = rawBytes,
+            isCircular = false,
+            onImageCropped = { croppedBytes ->
+                pendingRawImageBytes = null
+                selectedCroppedImageBytes = croppedBytes
+                removeExistingImage = false
+            },
+            onDismiss = { pendingRawImageBytes = null }
+        )
+    }
 
     if (showDeleteConfirm && existingGoal != null && onDelete != null) {
         AlertDialog(
@@ -902,6 +1566,8 @@ private fun AddFinanceItemBottomSheet(
     selectablePurposes: List<String>,
     goalsByLowerName: Map<String, RoomFinanceGoalDto>,
     initialCategory: String?,
+    lockedCategory: String? = null,
+    nextDefaultColorHex: String,
     onDismiss: () -> Unit,
     onRequestNewGoal: () -> Unit,
     onSave: (
@@ -912,35 +1578,37 @@ private fun AddFinanceItemBottomSheet(
         estimatedValue: Double,
         currency: String,
         note: String?,
+        colorHex: String?,
         goalTargetAmount: Double?
     ) -> Unit
 ) {
     val defaultUnit = stringResource(Res.string.room_finance_unit_pcs)
     val suggestedUnits = remember(defaultUnit) {
-        listOf(defaultUnit, "$", "€", "gr", "TL").distinct()
+        listOf(defaultUnit, "gr", "$", "€", "TL").distinct()
     }
 
-    var selectedCategory by remember(initialCategory, selectablePurposes) {
+    var selectedCategory by remember(lockedCategory, initialCategory, selectablePurposes) {
         mutableStateOf(
-            initialCategory?.takeIf { it.isNotBlank() }
+            lockedCategory?.takeIf { it.isNotBlank() }
+                ?: initialCategory?.takeIf { it.isNotBlank() }
                 ?: selectablePurposes.firstOrNull().orEmpty()
         )
     }
 
-    // Auto-select newly created purpose if none was selected yet
-    LaunchedEffect(selectablePurposes) {
-        if (selectedCategory.isBlank() && selectablePurposes.isNotEmpty()) {
+    LaunchedEffect(selectablePurposes, lockedCategory) {
+        if (lockedCategory != null) {
+            selectedCategory = lockedCategory
+        } else if (selectedCategory.isBlank() && selectablePurposes.isNotEmpty()) {
             selectedCategory = selectablePurposes.last()
         } else if (selectablePurposes.isNotEmpty() && selectablePurposes.none { it.equals(selectedCategory, ignoreCase = true) }) {
             selectedCategory = selectablePurposes.last()
         }
     }
 
-    var goalTargetText by remember { mutableStateOf("") }
-    LaunchedEffect(selectedCategory, goalsByLowerName) {
-        val existing = goalsByLowerName[selectedCategory.trim().lowercase()]
-        goalTargetText = existing?.targetAmount?.takeIf { it > 0.0 }?.let { formatInputNumber(it) }.orEmpty()
-    }
+    val existingGoalForSelected = goalsByLowerName[selectedCategory.trim().lowercase()]
+    val shouldShowGoalTargetField = lockedCategory == null && existingGoalForSelected?.targetAmount == null
+
+    var goalTargetText by remember(selectedCategory) { mutableStateOf("") }
 
     var title by remember { mutableStateOf("") }
     var quantityText by remember { mutableStateOf("") }
@@ -948,62 +1616,93 @@ private fun AddFinanceItemBottomSheet(
     var estimatedValueText by remember { mutableStateOf("") }
     var currency by remember { mutableStateOf("TRY") }
     var note by remember { mutableStateOf("") }
+    var selectedColorHex by remember { mutableStateOf(nextDefaultColorHex) }
 
     val parsedQty = parseDecimalInput(quantityText)
     val parsedEst = parseDecimalInput(estimatedValueText)
-    val parsedGoalTarget = if (goalTargetText.isBlank()) null else parseDecimalInput(goalTargetText)
-    val isGoalTargetValid = goalTargetText.isBlank() || (parsedGoalTarget != null && parsedGoalTarget > 0.0)
+    val parsedGoalTarget = if (!shouldShowGoalTargetField || goalTargetText.isBlank()) null else parseDecimalInput(goalTargetText)
+    val isGoalTargetValid = !shouldShowGoalTargetField || goalTargetText.isBlank() || (parsedGoalTarget != null && parsedGoalTarget > 0.0)
     val isValid = selectedCategory.isNotBlank() && title.isNotBlank() &&
         parsedQty != null && parsedQty >= 0.0 &&
         parsedEst != null && parsedEst >= 0.0 &&
         isGoalTargetValid
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .clearFocusOnTap()
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = stringResource(Res.string.room_finance_add_sheet_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(Res.string.room_finance_add_sheet_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (!lockedCategory.isNullOrBlank()) {
+                        Text(
+                            text = lockedCategory,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Default.Close, contentDescription = stringResource(Res.string.action_close))
                 }
             }
 
-            FinanceFormFields(
-                selectedCategory = selectedCategory,
-                onCategorySelect = { selectedCategory = it },
-                selectablePurposes = selectablePurposes,
-                onRequestNewGoal = onRequestNewGoal,
-                goalTargetText = goalTargetText,
-                onGoalTargetChange = { goalTargetText = it },
-                showGoalTargetField = true,
-                title = title,
-                onTitleChange = { title = it },
-                quantityText = quantityText,
-                onQuantityChange = { quantityText = it },
-                unit = unit,
-                onUnitChange = { unit = it },
-                suggestedUnits = suggestedUnits,
-                estimatedValueText = estimatedValueText,
-                onEstimatedValueChange = { estimatedValueText = it },
-                currency = currency,
-                onCurrencyChange = { currency = it },
-                note = note,
-                onNoteChange = { note = it }
-            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                FinanceFormFields(
+                    selectedCategory = selectedCategory,
+                    onCategorySelect = { selectedCategory = it },
+                    selectablePurposes = selectablePurposes,
+                    onRequestNewGoal = onRequestNewGoal,
+                    showPurposeSelector = lockedCategory == null,
+                    goalTargetText = goalTargetText,
+                    onGoalTargetChange = { goalTargetText = it },
+                    showGoalTargetField = shouldShowGoalTargetField,
+                    selectedColorHex = selectedColorHex,
+                    onColorSelect = { selectedColorHex = it },
+                    title = title,
+                    onTitleChange = { title = it },
+                    quantityText = quantityText,
+                    onQuantityChange = { quantityText = it },
+                    unit = unit,
+                    onUnitChange = { unit = it },
+                    suggestedUnits = suggestedUnits,
+                    estimatedValueText = estimatedValueText,
+                    onEstimatedValueChange = { estimatedValueText = it },
+                    currency = currency,
+                    onCurrencyChange = { currency = it },
+                    note = note,
+                    onNoteChange = { note = it }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
 
             Button(
                 onClick = {
@@ -1016,13 +1715,17 @@ private fun AddFinanceItemBottomSheet(
                             parsedEst!!,
                             currency,
                             note.trim().takeIf { it.isNotBlank() },
+                            selectedColorHex,
                             parsedGoalTarget
                         )
                     }
                 },
                 enabled = isValid,
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().height(50.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp)
+                    .height(50.dp)
             ) {
                 Text(
                     text = stringResource(Res.string.save),
@@ -1049,13 +1752,14 @@ private fun FinanceItemDetailBottomSheet(
         unit: String,
         estimatedValue: Double,
         currency: String,
-        note: String?
+        note: String?,
+        colorHex: String?
     ) -> Unit,
     onDeleteItem: () -> Unit
 ) {
     val defaultUnit = stringResource(Res.string.room_finance_unit_pcs)
     val suggestedUnits = remember(defaultUnit) {
-        listOf(defaultUnit, "$", "€", "gr", "TL").distinct()
+        listOf(defaultUnit, "gr", "$", "€", "TL").distinct()
     }
 
     // 0 = Add More (+), 1 = Edit
@@ -1063,46 +1767,66 @@ private fun FinanceItemDetailBottomSheet(
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
     // Mode 0 state (Add More)
-    var addedQuantityText by remember { mutableStateOf("") }
-    var updatedEstimatedText by remember { mutableStateOf(formatInputNumber(item.estimatedValue)) }
-    var addNote by remember { mutableStateOf(item.note.orEmpty()) }
+    var addedQuantityText by remember(item.id) { mutableStateOf("") }
+    var updatedEstimatedText by remember(item.id) { mutableStateOf(formatInputNumber(item.estimatedValue)) }
+    var addNote by remember(item.id) { mutableStateOf(item.note.orEmpty()) }
 
     // Mode 1 state (Edit)
-    var selectedCategory by remember { mutableStateOf(item.category) }
-    var title by remember { mutableStateOf(item.title) }
-    var quantityText by remember { mutableStateOf(formatInputNumber(item.quantity)) }
-    var unit by remember { mutableStateOf(item.unit) }
-    var estimatedValueText by remember { mutableStateOf(formatInputNumber(item.estimatedValue)) }
-    var currency by remember { mutableStateOf(item.currency) }
-    var editNote by remember { mutableStateOf(item.note.orEmpty()) }
+    var selectedCategory by remember(item.id) { mutableStateOf(item.category) }
+    var title by remember(item.id) { mutableStateOf(item.title) }
+    var quantityText by remember(item.id) { mutableStateOf(formatInputNumber(item.quantity)) }
+    var unit by remember(item.id) { mutableStateOf(item.unit) }
+    var estimatedValueText by remember(item.id) { mutableStateOf(formatInputNumber(item.estimatedValue)) }
+    var currency by remember(item.id) { mutableStateOf(item.currency) }
+    var editNote by remember(item.id) { mutableStateOf(item.note.orEmpty()) }
+    var selectedColorHex by remember(item.id) {
+        mutableStateOf(item.colorHex ?: resolveAssetColorHex(item.title))
+    }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .clearFocusOnTap()
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(14.dp)
+                            .clip(CircleShape)
+                            .background(resolveAssetColor(selectedColorHex, item.title, 0))
                     )
-                    Text(
-                        text = "${item.category} · ${formatQuantity(item.quantity)} ${item.unit}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column {
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${item.category} · ${formatQuantity(item.quantity)} ${item.unit}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 IconButton(onClick = { showDeleteConfirm = true }) {
                     Icon(
@@ -1113,7 +1837,8 @@ private fun FinanceItemDetailBottomSheet(
                 }
             }
 
-            // Segmented Mode Toggle: Add More vs Edit
+            Spacer(modifier = Modifier.height(10.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1138,50 +1863,62 @@ private fun FinanceItemDetailBottomSheet(
                 )
             }
 
+            Spacer(modifier = Modifier.height(12.dp))
+
             if (modeIndex == 0) {
                 val parsedAdded = parseDecimalInput(addedQuantityText) ?: 0.0
                 val parsedNewEst = parseDecimalInput(updatedEstimatedText)
                 val previewQty = (item.quantity + parsedAdded).coerceAtLeast(0.0)
-                val canSubmitAdd = parsedNewEst != null && parsedNewEst >= 0.0 && (parsedAdded > 0.0 || parsedNewEst != item.estimatedValue)
+                val canSubmitAdd = parsedNewEst != null && parsedNewEst >= 0.0 &&
+                    (parsedAdded > 0.0 || parsedNewEst != item.estimatedValue)
 
-                OutlinedTextField(
-                    value = addedQuantityText,
-                    onValueChange = { addedQuantityText = it },
-                    label = { Text(stringResource(Res.string.room_finance_added_quantity_label, item.unit)) },
-                    placeholder = { Text("0") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedTextField(
+                        value = addedQuantityText,
+                        onValueChange = { addedQuantityText = it },
+                        label = { Text(stringResource(Res.string.room_finance_added_quantity_label, item.unit)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
-                if (parsedAdded > 0.0) {
-                    Text(
-                        text = "${formatQuantity(item.quantity)} ${item.unit} → ${formatQuantity(previewQty)} ${item.unit}",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
+                    if (parsedAdded > 0.0) {
+                        Text(
+                            text = "${formatQuantity(item.quantity)} ${item.unit} → ${formatQuantity(previewQty)} ${item.unit}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = updatedEstimatedText,
+                        onValueChange = { updatedEstimatedText = it },
+                        label = { Text(stringResource(Res.string.room_finance_new_estimated_label, currencySymbol(item.currency))) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = addNote,
+                        onValueChange = { addNote = it },
+                        label = { Text(stringResource(Res.string.room_finance_note_label)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
 
-                OutlinedTextField(
-                    value = updatedEstimatedText,
-                    onValueChange = { updatedEstimatedText = it },
-                    label = { Text(stringResource(Res.string.room_finance_new_estimated_label, currencySymbol(item.currency))) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = addNote,
-                    onValueChange = { addNote = it },
-                    label = { Text(stringResource(Res.string.room_finance_note_label)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Button(
                     onClick = {
@@ -1195,7 +1932,10 @@ private fun FinanceItemDetailBottomSheet(
                     },
                     enabled = canSubmitAdd,
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().height(50.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp)
+                        .height(50.dp)
                 ) {
                     Text(
                         text = stringResource(Res.string.room_finance_add_and_update_cta),
@@ -1210,25 +1950,37 @@ private fun FinanceItemDetailBottomSheet(
                     parsedQty != null && parsedQty >= 0.0 &&
                     parsedEst != null && parsedEst >= 0.0
 
-                FinanceFormFields(
-                    selectedCategory = selectedCategory,
-                    onCategorySelect = { selectedCategory = it },
-                    selectablePurposes = selectablePurposes,
-                    onRequestNewGoal = onRequestNewGoal,
-                    title = title,
-                    onTitleChange = { title = it },
-                    quantityText = quantityText,
-                    onQuantityChange = { quantityText = it },
-                    unit = unit,
-                    onUnitChange = { unit = it },
-                    suggestedUnits = suggestedUnits,
-                    estimatedValueText = estimatedValueText,
-                    onEstimatedValueChange = { estimatedValueText = it },
-                    currency = currency,
-                    onCurrencyChange = { currency = it },
-                    note = editNote,
-                    onNoteChange = { editNote = it }
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    FinanceFormFields(
+                        selectedCategory = selectedCategory,
+                        onCategorySelect = { selectedCategory = it },
+                        selectablePurposes = selectablePurposes,
+                        onRequestNewGoal = onRequestNewGoal,
+                        selectedColorHex = selectedColorHex,
+                        onColorSelect = { selectedColorHex = it },
+                        title = title,
+                        onTitleChange = { title = it },
+                        quantityText = quantityText,
+                        onQuantityChange = { quantityText = it },
+                        unit = unit,
+                        onUnitChange = { unit = it },
+                        suggestedUnits = suggestedUnits,
+                        estimatedValueText = estimatedValueText,
+                        onEstimatedValueChange = { estimatedValueText = it },
+                        currency = currency,
+                        onCurrencyChange = { currency = it },
+                        note = editNote,
+                        onNoteChange = { editNote = it }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Button(
                     onClick = {
@@ -1240,13 +1992,17 @@ private fun FinanceItemDetailBottomSheet(
                                 unit.trim().ifBlank { defaultUnit },
                                 parsedEst!!,
                                 currency,
-                                editNote.trim().takeIf { it.isNotBlank() }
+                                editNote.trim().takeIf { it.isNotBlank() },
+                                selectedColorHex
                             )
                         }
                     },
                     enabled = isValid,
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().height(50.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp)
+                        .height(50.dp)
                 ) {
                     Text(
                         text = stringResource(Res.string.save),
@@ -1289,9 +2045,12 @@ private fun FinanceFormFields(
     onCategorySelect: (String) -> Unit,
     selectablePurposes: List<String>,
     onRequestNewGoal: () -> Unit,
+    showPurposeSelector: Boolean = true,
     goalTargetText: String = "",
     onGoalTargetChange: (String) -> Unit = {},
     showGoalTargetField: Boolean = false,
+    selectedColorHex: String,
+    onColorSelect: (String) -> Unit,
     title: String,
     onTitleChange: (String) -> Unit,
     quantityText: String,
@@ -1307,46 +2066,40 @@ private fun FinanceFormFields(
     onNoteChange: (String) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Purpose selector (non-editable chips + "+" button to create a new purpose)
-        Text(
-            text = stringResource(Res.string.room_finance_category_label),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            items(selectablePurposes) { chip ->
-                FilterChip(
-                    selected = selectedCategory.equals(chip, ignoreCase = true),
-                    onClick = { onCategorySelect(chip) },
-                    label = { Text(chip, style = MaterialTheme.typography.labelMedium) }
-                )
-            }
-            item(key = "add_new_purpose_chip") {
-                FilterChip(
-                    selected = false,
-                    onClick = onRequestNewGoal,
-                    label = {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = stringResource(Res.string.room_finance_add_goal),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                )
-            }
-        }
-
-        if (selectablePurposes.isEmpty()) {
+        // Purpose selector (non-editable chips + "+" chip)
+        if (showPurposeSelector) {
             Text(
-                text = stringResource(Res.string.room_finance_select_or_create_goal_hint),
-                style = MaterialTheme.typography.bodySmall,
+                text = stringResource(Res.string.room_finance_category_label),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items(selectablePurposes) { chip ->
+                    FilterChip(
+                        selected = selectedCategory.equals(chip, ignoreCase = true),
+                        onClick = { onCategorySelect(chip) },
+                        label = { Text(chip, style = MaterialTheme.typography.labelMedium) }
+                    )
+                }
+                item(key = "add_new_purpose_chip") {
+                    FilterChip(
+                        selected = false,
+                        onClick = onRequestNewGoal,
+                        label = {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = stringResource(Res.string.room_finance_add_goal),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    )
+                }
+            }
         }
 
         if (showGoalTargetField) {
@@ -1354,7 +2107,12 @@ private fun FinanceFormFields(
                 value = goalTargetText,
                 onValueChange = onGoalTargetChange,
                 label = { Text(stringResource(Res.string.room_finance_goal_target_label)) },
-                placeholder = { Text(stringResource(Res.string.room_finance_goal_target_placeholder)) },
+                placeholder = {
+                    Text(
+                        text = stringResource(Res.string.room_finance_goal_target_placeholder),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                    )
+                },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Flag,
@@ -1370,11 +2128,56 @@ private fun FinanceFormFields(
             )
         }
 
+        // Asset Color Picker Swatches
+        Text(
+            text = stringResource(Res.string.room_finance_color_label),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items(AssetColorPalette) { (hex, color) ->
+                val isSelected = selectedColorHex.equals(hex, ignoreCase = true)
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(color)
+                        .then(
+                            if (isSelected) {
+                                Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .clickable { onColorSelect(hex) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         OutlinedTextField(
             value = title,
             onValueChange = onTitleChange,
             label = { Text(stringResource(Res.string.room_finance_title_label)) },
-            placeholder = { Text(stringResource(Res.string.room_finance_title_placeholder)) },
+            placeholder = {
+                Text(
+                    text = stringResource(Res.string.room_finance_title_placeholder),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                )
+            },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
@@ -1388,7 +2191,6 @@ private fun FinanceFormFields(
                 value = quantityText,
                 onValueChange = onQuantityChange,
                 label = { Text(stringResource(Res.string.room_finance_quantity_label)) },
-                placeholder = { Text("36") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
@@ -1418,7 +2220,6 @@ private fun FinanceFormFields(
             value = estimatedValueText,
             onValueChange = onEstimatedValueChange,
             label = { Text(stringResource(Res.string.room_finance_estimated_value_label)) },
-            placeholder = { Text("18500") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
@@ -1443,6 +2244,29 @@ private fun FinanceFormFields(
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
         )
+    }
+}
+
+private fun resolveAssetColor(colorHex: String?, title: String, fallbackIndex: Int): Color {
+    val parsed = parseHexColorOrNull(colorHex)
+    if (parsed != null) return parsed
+    val idx = (abs(title.hashCode()) + fallbackIndex) % AssetColorPalette.size
+    return AssetColorPalette[idx].second
+}
+
+private fun resolveAssetColorHex(title: String): String {
+    val idx = abs(title.hashCode()) % AssetColorPalette.size
+    return AssetColorPalette[idx].first
+}
+
+private fun parseHexColorOrNull(hex: String?): Color? {
+    if (hex.isNullOrBlank()) return null
+    val clean = hex.trim().removePrefix("#")
+    val value = clean.toLongOrNull(16) ?: return null
+    return when (clean.length) {
+        6 -> Color(0xFF000000L or value)
+        8 -> Color(value)
+        else -> null
     }
 }
 

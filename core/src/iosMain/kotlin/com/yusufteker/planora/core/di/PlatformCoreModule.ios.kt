@@ -69,7 +69,7 @@ actual val platformCoreModule = module {
                 )
                 driver.execute(
                     identifier = null,
-                    sql = "CREATE TABLE IF NOT EXISTS roomFinanceGoalEntity (id TEXT NOT NULL PRIMARY KEY, roomId TEXT NOT NULL, name TEXT NOT NULL, targetAmount REAL, currency TEXT NOT NULL DEFAULT 'TRY', createdBy INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, isSynced INTEGER NOT NULL DEFAULT 1);",
+                    sql = "CREATE TABLE IF NOT EXISTS roomFinanceGoalEntity (id TEXT NOT NULL PRIMARY KEY, roomId TEXT NOT NULL, name TEXT NOT NULL, targetAmount REAL, currency TEXT NOT NULL DEFAULT 'TRY', imageUrl TEXT, createdBy INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, isSynced INTEGER NOT NULL DEFAULT 1);",
                     parameters = 0
                 )
                 driver.execute(
@@ -77,9 +77,17 @@ actual val platformCoreModule = module {
                     sql = "CREATE INDEX IF NOT EXISTS index_roomFinanceGoal_roomId ON roomFinanceGoalEntity(roomId, createdAt ASC);",
                     parameters = 0
                 )
+                try {
+                    driver.execute(
+                        identifier = null,
+                        sql = "ALTER TABLE roomFinanceGoalEntity ADD COLUMN imageUrl TEXT;",
+                        parameters = 0
+                    )
+                } catch (_: Exception) {
+                }
                 driver.execute(
                     identifier = null,
-                    sql = "CREATE TABLE IF NOT EXISTS roomFinanceItemEntity (id TEXT NOT NULL PRIMARY KEY, roomId TEXT NOT NULL, category TEXT NOT NULL, title TEXT NOT NULL, quantity REAL NOT NULL DEFAULT 0.0, unit TEXT NOT NULL DEFAULT 'adet', estimatedValue REAL NOT NULL DEFAULT 0.0, currency TEXT NOT NULL DEFAULT 'TRY', note TEXT, createdBy INTEGER NOT NULL, updatedBy INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, isSynced INTEGER NOT NULL DEFAULT 1);",
+                    sql = "CREATE TABLE IF NOT EXISTS roomFinanceItemEntity (id TEXT NOT NULL PRIMARY KEY, roomId TEXT NOT NULL, category TEXT NOT NULL, title TEXT NOT NULL, quantity REAL NOT NULL DEFAULT 0.0, unit TEXT NOT NULL DEFAULT 'adet', estimatedValue REAL NOT NULL DEFAULT 0.0, currency TEXT NOT NULL DEFAULT 'TRY', note TEXT, colorHex TEXT, createdBy INTEGER NOT NULL, updatedBy INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, isSynced INTEGER NOT NULL DEFAULT 1);",
                     parameters = 0
                 )
                 driver.execute(
@@ -87,6 +95,14 @@ actual val platformCoreModule = module {
                     sql = "CREATE INDEX IF NOT EXISTS index_roomFinanceItem_roomId ON roomFinanceItemEntity(roomId, updatedAt DESC);",
                     parameters = 0
                 )
+                try {
+                    driver.execute(
+                        identifier = null,
+                        sql = "ALTER TABLE roomFinanceItemEntity ADD COLUMN colorHex TEXT;",
+                        parameters = 0
+                    )
+                } catch (_: Exception) {
+                }
             } catch (_: Exception) {
             }
         }

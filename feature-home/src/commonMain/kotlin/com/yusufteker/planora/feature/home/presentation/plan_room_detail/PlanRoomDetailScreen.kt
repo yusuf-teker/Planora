@@ -639,33 +639,38 @@ fun PlanRoomDetailScreen(
                             RoomFinanceComponent(
                                 isPremium = state.isPremium,
                                 isLoading = state.isFinanceLoading,
+                                isEstimating = state.isEstimatingFinance,
                                 goals = state.financeGoals,
                                 items = state.financeItems,
                                 memberProfiles = state.memberProfiles,
                                 onUpgradeClick = { viewModel.onEvent(PlanRoomDetailEvent.OnNavigateToPremiumClick) },
-                                onCreateGoal = { name, targetAmount, currency ->
+                                onEstimateValuesClick = { viewModel.onEvent(PlanRoomDetailEvent.OnEstimateFinanceValuesClick) },
+                                onCreateGoal = { name, targetAmount, currency, imageBytes ->
                                     viewModel.onEvent(
                                         PlanRoomDetailEvent.OnCreateFinanceGoal(
                                             name = name,
                                             targetAmount = targetAmount,
-                                            currency = currency
+                                            currency = currency,
+                                            imageBytes = imageBytes
                                         )
                                     )
                                 },
-                                onUpdateGoal = { goalId, name, targetAmount, currency ->
+                                onUpdateGoal = { goalId, name, targetAmount, currency, imageBytes, removeImage ->
                                     viewModel.onEvent(
                                         PlanRoomDetailEvent.OnUpdateFinanceGoal(
                                             goalId = goalId,
                                             name = name,
                                             targetAmount = targetAmount,
-                                            currency = currency
+                                            currency = currency,
+                                            imageBytes = imageBytes,
+                                            removeImage = removeImage
                                         )
                                     )
                                 },
                                 onDeleteGoal = { goalId ->
                                     viewModel.onEvent(PlanRoomDetailEvent.OnDeleteFinanceGoal(goalId))
                                 },
-                                onCreateItem = { category, title, quantity, unit, estimatedValue, currency, note ->
+                                onCreateItem = { category, title, quantity, unit, estimatedValue, currency, note, colorHex ->
                                     viewModel.onEvent(
                                         PlanRoomDetailEvent.OnCreateFinanceItem(
                                             category = category,
@@ -674,11 +679,12 @@ fun PlanRoomDetailScreen(
                                             unit = unit,
                                             estimatedValue = estimatedValue,
                                             currency = currency,
-                                            note = note
+                                            note = note,
+                                            colorHex = colorHex
                                         )
                                     )
                                 },
-                                onUpdateItem = { itemId, category, title, quantity, unit, estimatedValue, currency, note ->
+                                onUpdateItem = { itemId, category, title, quantity, unit, estimatedValue, currency, note, colorHex ->
                                     viewModel.onEvent(
                                         PlanRoomDetailEvent.OnUpdateFinanceItem(
                                             itemId = itemId,
@@ -688,7 +694,8 @@ fun PlanRoomDetailScreen(
                                             unit = unit,
                                             estimatedValue = estimatedValue,
                                             currency = currency,
-                                            note = note
+                                            note = note,
+                                            colorHex = colorHex
                                         )
                                     )
                                 },

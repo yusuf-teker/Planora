@@ -114,6 +114,7 @@ actual val platformCoreModule = module {
                                 name TEXT NOT NULL,
                                 targetAmount REAL,
                                 currency TEXT NOT NULL DEFAULT 'TRY',
+                                imageUrl TEXT,
                                 createdBy INTEGER NOT NULL,
                                 createdAt INTEGER NOT NULL,
                                 updatedAt INTEGER NOT NULL,
@@ -121,6 +122,11 @@ actual val platformCoreModule = module {
                             )
                         """.trimIndent())
                         db.execSQL("CREATE INDEX IF NOT EXISTS index_roomFinanceGoal_roomId ON roomFinanceGoalEntity(roomId, createdAt ASC)")
+                        try {
+                            db.execSQL("ALTER TABLE roomFinanceGoalEntity ADD COLUMN imageUrl TEXT")
+                        } catch (_: Exception) {
+                            // Column already exists
+                        }
                         db.execSQL("""
                             CREATE TABLE IF NOT EXISTS roomFinanceItemEntity (
                                 id TEXT NOT NULL PRIMARY KEY,
@@ -132,6 +138,7 @@ actual val platformCoreModule = module {
                                 estimatedValue REAL NOT NULL DEFAULT 0.0,
                                 currency TEXT NOT NULL DEFAULT 'TRY',
                                 note TEXT,
+                                colorHex TEXT,
                                 createdBy INTEGER NOT NULL,
                                 updatedBy INTEGER NOT NULL,
                                 createdAt INTEGER NOT NULL,
@@ -140,6 +147,11 @@ actual val platformCoreModule = module {
                             )
                         """.trimIndent())
                         db.execSQL("CREATE INDEX IF NOT EXISTS index_roomFinanceItem_roomId ON roomFinanceItemEntity(roomId, updatedAt DESC)")
+                        try {
+                            db.execSQL("ALTER TABLE roomFinanceItemEntity ADD COLUMN colorHex TEXT")
+                        } catch (_: Exception) {
+                            // Column already exists
+                        }
                     } catch (e: Exception) {
                         e.printStackTrace()
                     }

@@ -1335,6 +1335,7 @@ class PlanRepositoryImpl(
                             estimatedValue = entity.estimatedValue,
                             currency = entity.currency,
                             note = entity.note,
+                            colorHex = entity.colorHex,
                             createdBy = entity.createdBy.toInt(),
                             updatedBy = entity.updatedBy.toInt(),
                             createdAt = entity.createdAt,
@@ -1378,6 +1379,7 @@ class PlanRepositoryImpl(
                             estimatedValue = item.estimatedValue,
                             currency = item.currency,
                             note = item.note,
+                            colorHex = item.colorHex,
                             createdBy = item.createdBy.toLong(),
                             updatedBy = item.updatedBy.toLong(),
                             createdAt = item.createdAt,
@@ -1412,6 +1414,7 @@ class PlanRepositoryImpl(
             estimatedValue = request.estimatedValue,
             currency = request.currency.trim().uppercase().ifBlank { "TRY" },
             note = request.note?.trim()?.takeIf { it.isNotBlank() },
+            colorHex = request.colorHex?.trim()?.takeIf { it.isNotBlank() },
             createdBy = myUserId,
             updatedBy = myUserId,
             createdAt = now,
@@ -1430,6 +1433,7 @@ class PlanRepositoryImpl(
             estimatedValue = localDto.estimatedValue,
             currency = localDto.currency,
             note = localDto.note,
+            colorHex = localDto.colorHex,
             createdBy = localDto.createdBy.toLong(),
             updatedBy = localDto.updatedBy.toLong(),
             createdAt = localDto.createdAt,
@@ -1452,6 +1456,7 @@ class PlanRepositoryImpl(
                     estimatedValue = remote.estimatedValue,
                     currency = remote.currency,
                     note = remote.note,
+                    colorHex = remote.colorHex,
                     createdBy = remote.createdBy.toLong(),
                     updatedBy = remote.updatedBy.toLong(),
                     createdAt = remote.createdAt,
@@ -1486,6 +1491,7 @@ class PlanRepositoryImpl(
             estimatedValue = request.estimatedValue,
             currency = request.currency.trim().uppercase().ifBlank { "TRY" },
             note = request.note?.trim()?.takeIf { it.isNotBlank() },
+            colorHex = request.colorHex?.trim()?.takeIf { it.isNotBlank() },
             createdBy = existing?.createdBy ?: myUserId.toLong(),
             updatedBy = myUserId.toLong(),
             createdAt = existing?.createdAt ?: now,
@@ -1506,6 +1512,7 @@ class PlanRepositoryImpl(
                         estimatedValue = request.estimatedValue,
                         currency = request.currency,
                         note = request.note,
+                        colorHex = request.colorHex,
                         localId = itemId
                     )
                 )
@@ -1525,6 +1532,7 @@ class PlanRepositoryImpl(
                 estimatedValue = remote.estimatedValue,
                 currency = remote.currency,
                 note = remote.note,
+                colorHex = remote.colorHex,
                 createdBy = remote.createdBy.toLong(),
                 updatedBy = remote.updatedBy.toLong(),
                 createdAt = remote.createdAt,
@@ -1571,6 +1579,7 @@ class PlanRepositoryImpl(
                             name = entity.name,
                             targetAmount = entity.targetAmount,
                             currency = entity.currency,
+                            imageUrl = entity.imageUrl,
                             createdBy = entity.createdBy.toInt(),
                             createdAt = entity.createdAt,
                             updatedAt = entity.updatedAt,
@@ -1608,6 +1617,7 @@ class PlanRepositoryImpl(
                             name = goal.name,
                             targetAmount = goal.targetAmount,
                             currency = goal.currency,
+                            imageUrl = goal.imageUrl,
                             createdBy = goal.createdBy.toLong(),
                             createdAt = goal.createdAt,
                             updatedAt = goal.updatedAt,
@@ -1652,6 +1662,7 @@ class PlanRepositoryImpl(
             name = localDto.name,
             targetAmount = localDto.targetAmount,
             currency = localDto.currency,
+            imageUrl = localDto.imageUrl,
             createdBy = localDto.createdBy.toLong(),
             createdAt = localDto.createdAt,
             updatedAt = localDto.updatedAt,
@@ -1668,6 +1679,7 @@ class PlanRepositoryImpl(
                     name = remote.name,
                     targetAmount = remote.targetAmount,
                     currency = remote.currency,
+                    imageUrl = remote.imageUrl,
                     createdBy = remote.createdBy.toLong(),
                     createdAt = remote.createdAt,
                     updatedAt = remote.updatedAt,
@@ -1700,6 +1712,7 @@ class PlanRepositoryImpl(
                 name = cleanName,
                 targetAmount = cleanTarget,
                 currency = cleanCurrency,
+                imageUrl = existing?.imageUrl,
                 createdBy = existing?.createdBy ?: myUserId.toLong(),
                 createdAt = existing?.createdAt ?: now,
                 updatedAt = now,
@@ -1738,6 +1751,7 @@ class PlanRepositoryImpl(
                 name = remote.name,
                 targetAmount = remote.targetAmount,
                 currency = remote.currency,
+                imageUrl = remote.imageUrl,
                 createdBy = remote.createdBy.toLong(),
                 createdAt = remote.createdAt,
                 updatedAt = remote.updatedAt,
@@ -1760,6 +1774,80 @@ class PlanRepositoryImpl(
             Result.success(Unit)
         } catch (e: Exception) {
             Napier.e(e) { "PlanRepositoryImpl.deleteRoomFinanceGoal remote delete failed: ${e.message}" }
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun uploadRoomFinanceGoalImage(
+        roomId: String,
+        goalId: String,
+        imageBytes: ByteArray
+    ): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val response = planApi.uploadRoomFinanceGoalImage(roomId, goalId, imageBytes)
+            val imageUrl = response["imageUrl"]
+                ?: return@withContext Result.failure(IllegalStateException("Missing imageUrl in response"))
+            database.planoraDatabaseQueries.updateRoomFinanceGoalImageUrl(
+                imageUrl = imageUrl,
+                updatedAt = getCurrentTimeMs(),
+                id = goalId
+            )
+            Result.success(imageUrl)
+        } catch (e: Exception) {
+            Napier.e(e) { "PlanRepositoryImpl.uploadRoomFinanceGoalImage failed: ${e.message}" }
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteRoomFinanceGoalImage(
+        roomId: String,
+        goalId: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            planApi.deleteRoomFinanceGoalImage(roomId, goalId)
+            database.planoraDatabaseQueries.updateRoomFinanceGoalImageUrl(
+                imageUrl = null,
+                updatedAt = getCurrentTimeMs(),
+                id = goalId
+            )
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Napier.e(e) { "PlanRepositoryImpl.deleteRoomFinanceGoalImage failed: ${e.message}" }
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun estimateRoomFinanceValues(
+        roomId: String
+    ): Result<com.yusufteker.planora.shared.api.FinanceValuationResponse> = withContext(Dispatchers.IO) {
+        try {
+            val response = planApi.estimateRoomFinanceValues(roomId)
+            if (response.updatedItems.isNotEmpty()) {
+                database.planoraDatabaseQueries.transaction {
+                    response.updatedItems.forEach { item ->
+                        database.planoraDatabaseQueries.insertRoomFinanceItem(
+                            id = item.id,
+                            roomId = item.roomId,
+                            category = item.category,
+                            title = item.title,
+                            quantity = item.quantity,
+                            unit = item.unit,
+                            estimatedValue = item.estimatedValue,
+                            currency = item.currency,
+                            note = item.note,
+                            colorHex = item.colorHex,
+                            createdBy = item.createdBy.toLong(),
+                            updatedBy = item.updatedBy.toLong(),
+                            createdAt = item.createdAt,
+                            updatedAt = item.updatedAt,
+                            isSynced = 1L
+                        )
+                    }
+                }
+            }
+            Result.success(response)
+        } catch (e: Exception) {
+            Napier.e(e) { "PlanRepositoryImpl.estimateRoomFinanceValues failed: ${e.message}" }
             Result.failure(e)
         }
     }

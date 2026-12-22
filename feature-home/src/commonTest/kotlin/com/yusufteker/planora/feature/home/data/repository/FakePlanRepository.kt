@@ -319,6 +319,7 @@ open class FakePlanRepository : PlanRepository {
             estimatedValue = request.estimatedValue,
             currency = request.currency,
             note = request.note,
+            colorHex = request.colorHex,
             createdBy = 1,
             updatedBy = 1,
             createdAt = 1000L,
@@ -344,6 +345,7 @@ open class FakePlanRepository : PlanRepository {
             estimatedValue = request.estimatedValue,
             currency = request.currency,
             note = request.note,
+            colorHex = request.colorHex,
             updatedAt = existing.updatedAt + 1L
         )
         financeItemsFlow.value = financeItemsFlow.value.map { if (it.id == itemId) updated else it }
@@ -402,4 +404,18 @@ open class FakePlanRepository : PlanRepository {
         financeGoalsFlow.value = financeGoalsFlow.value.filterNot { it.id == goalId }
         return Result.success(Unit)
     }
+
+    override suspend fun uploadRoomFinanceGoalImage(roomId: String, goalId: String, imageBytes: ByteArray): Result<String> {
+        val url = "https://planora.mock/goal_$goalId.jpg"
+        financeGoalsFlow.value = financeGoalsFlow.value.map { if (it.id == goalId) it.copy(imageUrl = url) else it }
+        return Result.success(url)
+    }
+
+    override suspend fun deleteRoomFinanceGoalImage(roomId: String, goalId: String): Result<Unit> {
+        financeGoalsFlow.value = financeGoalsFlow.value.map { if (it.id == goalId) it.copy(imageUrl = null) else it }
+        return Result.success(Unit)
+    }
+
+    override suspend fun estimateRoomFinanceValues(roomId: String): Result<com.yusufteker.planora.shared.api.FinanceValuationResponse> =
+        Result.success(com.yusufteker.planora.shared.api.FinanceValuationResponse(emptyList(), 0))
 }

@@ -1165,6 +1165,17 @@
     <string name="room_finance_goal_saved_toast">Purpose added</string>
     <string name="room_finance_goal_updated_toast">Purpose updated</string>
     <string name="room_finance_goal_deleted_toast">Purpose deleted</string>
+    <string name="room_finance_color_label">Color</string>
+    <string name="room_finance_add_another_to_goal">Add another asset to this purpose</string>
+    <string name="room_finance_summary_counts">%1$d purposes · %2$d assets</string>
+    <string name="room_finance_goal_photo_add">Add Goal Photo (Optional)</string>
+    <string name="room_finance_goal_photo_change">Change Photo</string>
+    <string name="room_finance_goal_photo_remove">Remove Photo</string>
+    <string name="room_finance_estimate_values_cta">Calculate Current Value (AI)</string>
+    <string name="room_finance_estimating_values">Fetching live prices…</string>
+    <string name="room_finance_estimate_success_toast">Updated live value for %1$d assets</string>
+    <string name="room_finance_estimate_none_toast">Could not match live market prices for these items</string>
+    <string name="room_finance_estimate_error_toast">Could not fetch current prices</string>
 
     <!-- Plan Comparison: Shared Room Finance -->
     <string name="comparison_feature_room_finance_title">Shared Room Finance &amp; Savings</string>

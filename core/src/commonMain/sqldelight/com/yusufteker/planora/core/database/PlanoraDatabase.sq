@@ -456,6 +456,7 @@ CREATE TABLE roomFinanceItemEntity (
     estimatedValue REAL NOT NULL DEFAULT 0.0,
     currency TEXT NOT NULL DEFAULT 'TRY',
     note TEXT,
+    colorHex TEXT,
     createdBy INTEGER NOT NULL,
     updatedBy INTEGER NOT NULL,
     createdAt INTEGER NOT NULL,
@@ -467,9 +468,9 @@ CREATE INDEX index_roomFinanceItem_roomId ON roomFinanceItemEntity(roomId, updat
 
 insertRoomFinanceItem:
 INSERT OR REPLACE INTO roomFinanceItemEntity(
-    id, roomId, category, title, quantity, unit, estimatedValue, currency, note,
+    id, roomId, category, title, quantity, unit, estimatedValue, currency, note, colorHex,
     createdBy, updatedBy, createdAt, updatedAt, isSynced
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 getRoomFinanceItemsByRoom:
 SELECT * FROM roomFinanceItemEntity
@@ -503,6 +504,7 @@ CREATE TABLE roomFinanceGoalEntity (
     name TEXT NOT NULL,
     targetAmount REAL,
     currency TEXT NOT NULL DEFAULT 'TRY',
+    imageUrl TEXT,
     createdBy INTEGER NOT NULL,
     createdAt INTEGER NOT NULL,
     updatedAt INTEGER NOT NULL,
@@ -513,8 +515,13 @@ CREATE INDEX index_roomFinanceGoal_roomId ON roomFinanceGoalEntity(roomId, creat
 
 insertRoomFinanceGoal:
 INSERT OR REPLACE INTO roomFinanceGoalEntity(
-    id, roomId, name, targetAmount, currency, createdBy, createdAt, updatedAt, isSynced
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+    id, roomId, name, targetAmount, currency, imageUrl, createdBy, createdAt, updatedAt, isSynced
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateRoomFinanceGoalImageUrl:
+UPDATE roomFinanceGoalEntity
+SET imageUrl = :imageUrl, updatedAt = :updatedAt
+WHERE id = :id;
 
 getRoomFinanceGoalsByRoom:
 SELECT * FROM roomFinanceGoalEntity

@@ -71,6 +71,7 @@ data class PlanRoomDetailState(
     val isPremium: Boolean = false,
     val financeGoals: List<com.yusufteker.planora.shared.api.RoomFinanceGoalDto> = emptyList(),
     val financeItems: List<com.yusufteker.planora.shared.api.RoomFinanceItemDto> = emptyList(),
-    val isFinanceLoading: Boolean = false
+    val isFinanceLoading: Boolean = false,
+    val isEstimatingFinance: Boolean = false
 ) : com.yusufteker.planora.core.base.UiState
 

@@ -262,5 +262,43 @@ class PlanApi(private val httpClient: HttpClient) {
     suspend fun deleteRoomFinanceGoal(roomId: String, goalId: String) {
         httpClient.delete("rooms/$roomId/finance/goals/$goalId")
     }
+
+    /**
+     * Uploads or replaces the cover photo for a shared finance purpose / goal.
+     */
+    suspend fun uploadRoomFinanceGoalImage(
+        roomId: String,
+        goalId: String,
+        imageBytes: ByteArray
+    ): Map<String, String> {
+        return httpClient.post("rooms/$roomId/finance/goals/$goalId/image") {
+            setBody(
+                MultiPartFormDataContent(
+                    formData {
+                        append("image", imageBytes, Headers.build {
+                            append(HttpHeaders.ContentType, "image/jpeg")
+                            append(HttpHeaders.ContentDisposition, "filename=\"finance_goal.jpg\"")
+                        })
+                    }
+                )
+            )
+        }.body()
+    }
+
+    /**
+     * Deletes the cover photo for a shared finance purpose / goal.
+     */
+    suspend fun deleteRoomFinanceGoalImage(roomId: String, goalId: String) {
+        httpClient.delete("rooms/$roomId/finance/goals/$goalId/image")
+    }
+
+    /**
+     * Triggers on-demand AI live market valuation for all finance items in the room.
+     */
+    suspend fun estimateRoomFinanceValues(
+        roomId: String
+    ): com.yusufteker.planora.shared.api.FinanceValuationResponse {
+        return httpClient.post("rooms/$roomId/finance/estimate-values").body()
+    }
 }
 

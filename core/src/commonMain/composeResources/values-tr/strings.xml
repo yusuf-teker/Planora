@@ -1164,6 +1164,17 @@
      <string name="room_finance_goal_saved_toast">Amaç eklendi</string>
      <string name="room_finance_goal_updated_toast">Amaç güncellendi</string>
      <string name="room_finance_goal_deleted_toast">Amaç silindi</string>
+     <string name="room_finance_color_label">Renk</string>
+     <string name="room_finance_add_another_to_goal">Bu amaca yeni varlık ekle</string>
+     <string name="room_finance_summary_counts">%1$d amaç · %2$d varlık</string>
+     <string name="room_finance_goal_photo_add">Hedef Fotoğrafı Ekle (İsteğe Bağlı)</string>
+     <string name="room_finance_goal_photo_change">Fotoğrafı Değiştir</string>
+     <string name="room_finance_goal_photo_remove">Fotoğrafı Kaldır</string>
+     <string name="room_finance_estimate_values_cta">Güncel Değeri Hesapla (AI)</string>
+     <string name="room_finance_estimating_values">Güncel fiyatlar çekiliyor…</string>
+     <string name="room_finance_estimate_success_toast">%1$d varlığın güncel değeri hesaplandı</string>
+     <string name="room_finance_estimate_none_toast">Bu kalemler için güncel piyasa fiyatı bulunamadı</string>
+     <string name="room_finance_estimate_error_toast">Güncel değerler hesaplanamadı</string>
 
      <!-- Plan Karşılaştırma: Ortak Oda Finans -->
      <string name="comparison_feature_room_finance_title">Ortak Oda Finans &amp; Birikim</string>

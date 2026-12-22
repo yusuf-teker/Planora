@@ -57,7 +57,8 @@ sealed interface PlanRoomDetailEvent : com.yusufteker.planora.core.base.UiEvent 
         val unit: String,
         val estimatedValue: Double,
         val currency: String,
-        val note: String?
+        val note: String?,
+        val colorHex: String? = null
     ) : PlanRoomDetailEvent
     data class OnUpdateFinanceItem(
         val itemId: String,
@@ -67,7 +68,8 @@ sealed interface PlanRoomDetailEvent : com.yusufteker.planora.core.base.UiEvent 
         val unit: String,
         val estimatedValue: Double,
         val currency: String,
-        val note: String?
+        val note: String?,
+        val colorHex: String? = null
     ) : PlanRoomDetailEvent
     data class OnAddToFinanceItem(
         val item: com.yusufteker.planora.shared.api.RoomFinanceItemDto,
@@ -81,14 +83,18 @@ sealed interface PlanRoomDetailEvent : com.yusufteker.planora.core.base.UiEvent 
     data class OnCreateFinanceGoal(
         val name: String,
         val targetAmount: Double?,
-        val currency: String
+        val currency: String,
+        val imageBytes: ByteArray? = null
     ) : PlanRoomDetailEvent
     data class OnUpdateFinanceGoal(
         val goalId: String,
         val name: String,
         val targetAmount: Double?,
-        val currency: String
+        val currency: String,
+        val imageBytes: ByteArray? = null,
+        val removeImage: Boolean = false
     ) : PlanRoomDetailEvent
     data class OnDeleteFinanceGoal(val goalId: String) : PlanRoomDetailEvent
+    object OnEstimateFinanceValuesClick : PlanRoomDetailEvent
 }
 
