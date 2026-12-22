@@ -6,7 +6,6 @@ CREATE TABLE IF NOT EXISTS room_finance_goals (
     name VARCHAR(100) NOT NULL,
     target_amount DOUBLE PRECISION,
     currency VARCHAR(10) NOT NULL DEFAULT 'TRY',
-    image_url VARCHAR(500),
     created_by INTEGER NOT NULL REFERENCES users(id),
     created_at BIGINT NOT NULL,
     updated_at BIGINT NOT NULL
@@ -25,7 +24,6 @@ CREATE TABLE IF NOT EXISTS room_finance_items (
     estimated_value DOUBLE PRECISION NOT NULL DEFAULT 0,
     currency VARCHAR(10) NOT NULL DEFAULT 'TRY',
     note TEXT,
-    color_hex VARCHAR(20),
     created_by INTEGER NOT NULL REFERENCES users(id),
     updated_by INTEGER NOT NULL REFERENCES users(id),
     created_at BIGINT NOT NULL,
