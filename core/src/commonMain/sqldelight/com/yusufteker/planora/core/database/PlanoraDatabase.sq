@@ -486,6 +486,10 @@ SELECT * FROM roomFinanceItemEntity WHERE isSynced = 0;
 deleteRoomFinanceItemById:
 DELETE FROM roomFinanceItemEntity WHERE id = :id;
 
+deleteRoomFinanceItemsByRoomAndCategory:
+DELETE FROM roomFinanceItemEntity
+WHERE roomId = :roomId AND LOWER(category) = LOWER(:category);
+
 deleteSyncedRoomFinanceItemsByRoom:
 DELETE FROM roomFinanceItemEntity WHERE roomId = :roomId AND isSynced = 1;
 

@@ -934,7 +934,16 @@ fun Route.planRoomRoutes() {
                     }
 
                     val existingGoal = RoomFinanceGoalEntity.findById(goalId)
-                    val oldImageUrl = existingGoal?.takeIf { it.roomId == roomId }?.imageUrl
+                    val matchingGoal = existingGoal?.takeIf { it.roomId == roomId }
+                    val oldImageUrl = matchingGoal?.imageUrl
+
+                    if (matchingGoal != null) {
+                        val goalNameLower = matchingGoal.name.trim().lowercase()
+                        val itemsToDelete = RoomFinanceItemEntity.find {
+                            RoomFinanceItemsTable.roomId eq roomId
+                        }.filter { it.category.trim().lowercase() == goalNameLower }
+                        itemsToDelete.forEach { it.delete() }
+                    }
 
                     val deleted = RoomFinanceGoalsTable.deleteWhere {
                         (RoomFinanceGoalsTable.id eq goalId) and (RoomFinanceGoalsTable.roomId eq roomId)

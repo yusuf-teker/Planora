@@ -75,6 +75,7 @@ class PlanRepositoryImpl(
      * `syncPendingChanges` çağrıları sıraya alınır; aynı anda sadece bir tanesi çalışır.
      */
     private val syncMutex = Mutex()
+    private val financeSyncMutex = Mutex()
 
     /**
      * ID eşleme haritası için ayrı bir mutex.
@@ -1770,7 +1771,16 @@ class PlanRepositoryImpl(
     }
 
     override suspend fun deleteRoomFinanceGoal(roomId: String, goalId: String): Result<Unit> = withContext(Dispatchers.IO) {
-        database.planoraDatabaseQueries.deleteRoomFinanceGoalById(goalId)
+        val existingGoal = database.planoraDatabaseQueries.getRoomFinanceGoalById(goalId).executeAsOneOrNull()
+        database.planoraDatabaseQueries.transaction {
+            database.planoraDatabaseQueries.deleteRoomFinanceGoalById(goalId)
+            if (existingGoal != null) {
+                database.planoraDatabaseQueries.deleteRoomFinanceItemsByRoomAndCategory(
+                    roomId = roomId,
+                    category = existingGoal.name
+                )
+            }
+        }
         if (goalId.startsWith("local_")) {
             return@withContext Result.success(Unit)
         }
@@ -1826,7 +1836,7 @@ class PlanRepositoryImpl(
      * Pushes any locally saved (`isSynced = 0`) finance goals and items for [roomId] to the server
      * and replaces temporary `local_` IDs with server-authoritative IDs.
      */
-    private suspend fun syncUnsyncedRoomFinance(roomId: String) {
+    private suspend fun syncUnsyncedRoomFinance(roomId: String) = financeSyncMutex.withLock {
         try {
             val unsyncedGoals = database.planoraDatabaseQueries
                 .getUnsyncedRoomFinanceGoals()
