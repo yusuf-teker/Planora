@@ -104,6 +104,7 @@ fun RoomFinanceComponent(
     isPremium: Boolean,
     isLoading: Boolean,
     isEstimating: Boolean = false,
+    uploadingGoalNames: Set<String> = emptySet(),
     goals: List<RoomFinanceGoalDto>,
     items: List<RoomFinanceItemDto>,
     memberProfiles: Map<Int, UserProfileResponse>,
@@ -237,6 +238,7 @@ fun RoomFinanceComponent(
             if (detailSection != null) {
                 PurposeDetailView(
                     section = detailSection,
+                    isUploadingPhoto = detailSection.name.lowercase() in uploadingGoalNames,
                     memberProfiles = memberProfiles,
                     onBackClick = { openedPurposeKey = null },
                     onEditGoalClick = {
@@ -247,10 +249,34 @@ fun RoomFinanceComponent(
                             isCreateGoalDialogOpen = true
                         }
                     },
+                    onGoalPhotoSelected = { croppedBytes ->
+                        if (detailSection.goal != null) {
+                            onUpdateGoal(
+                                detailSection.goal.id,
+                                detailSection.goal.name,
+                                detailSection.goal.targetAmount,
+                                detailSection.goal.currency,
+                                croppedBytes,
+                                false
+                            )
+                        } else {
+                            onCreateGoal(detailSection.name, null, "TRY", croppedBytes)
+                        }
+                    },
                     onQuickAddItemClick = {
                         lockedCategoryForAdd = detailSection.name
                         preselectedCategoryForAdd = detailSection.name
                         isAddItemSheetOpen = true
+                    },
+                    onDeletePurposeClick = {
+                        openedPurposeKey = null
+                        if (detailSection.goal != null) {
+                            onDeleteGoal(detailSection.goal.id)
+                        } else {
+                            detailSection.items.forEach { item ->
+                                onDeleteItem(item.id)
+                            }
+                        }
                     },
                     onPhotoClick = { url -> previewPhotoUrl = url },
                     onItemClick = { item -> selectedItemForSheet = item }
@@ -297,7 +323,7 @@ fun RoomFinanceComponent(
                                         } else {
                                             totalsByCurrency.forEachIndexed { index, (currency, total) ->
                                                 Text(
-                                                    text = "~${formatCurrencyAmount(total, currency)}",
+                                                    text = formatCurrencyAmount(total, currency),
                                                     style = if (index == 0) {
                                                         MaterialTheme.typography.headlineSmall
                                                     } else {
@@ -455,6 +481,7 @@ fun RoomFinanceComponent(
                             item(key = "purpose_summary_${section.name.lowercase()}") {
                                 CompactPurposeSummaryCard(
                                     section = section,
+                                    isUploadingPhoto = section.name.lowercase() in uploadingGoalNames,
                                     onClick = { openedPurposeKey = section.name.lowercase() }
                                 )
                             }
@@ -480,17 +507,19 @@ fun RoomFinanceComponent(
                 prefillGoalNameForCreate = null
                 isCreateGoalDialogOpen = true
             },
-            onSave = { category, title, quantity, unit, estimatedValue, currency, note, colorHex, goalTargetAmount ->
+            onSave = { category, title, quantity, unit, estimatedValue, currency, note, colorHex, goalTargetAmount, goalImageBytes ->
                 isAddItemSheetOpen = false
                 lockedCategoryForAdd = null
                 val existingGoal = goalsByLowerName[category.trim().lowercase()]
-                if (goalTargetAmount != null && goalTargetAmount > 0.0) {
+                val needsGoalUpsert = (goalTargetAmount != null && goalTargetAmount > 0.0) || goalImageBytes != null
+                if (needsGoalUpsert) {
                     if (existingGoal != null) {
-                        if (existingGoal.targetAmount != goalTargetAmount || existingGoal.currency != currency) {
-                            onUpdateGoal(existingGoal.id, existingGoal.name, goalTargetAmount, currency, null, false)
+                        val effectiveTarget = goalTargetAmount ?: existingGoal.targetAmount
+                        if (existingGoal.targetAmount != effectiveTarget || existingGoal.currency != currency || goalImageBytes != null) {
+                            onUpdateGoal(existingGoal.id, existingGoal.name, effectiveTarget, currency, goalImageBytes, false)
                         }
                     } else {
-                        onCreateGoal(category, goalTargetAmount, currency, null)
+                        onCreateGoal(category, goalTargetAmount, currency, goalImageBytes)
                     }
                 }
                 onCreateItem(category, title, quantity, unit, estimatedValue, currency, note, colorHex)
@@ -654,6 +683,7 @@ private fun StackedColoredProgressBar(
 @Composable
 private fun CompactPurposeSummaryCard(
     section: PurposeSection,
+    isUploadingPhoto: Boolean = false,
     onClick: () -> Unit
 ) {
     val goal = section.goal
@@ -715,21 +745,43 @@ private fun CompactPurposeSummaryCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Left square photo (if set)
-            if (goalImg != null) {
-                AsyncImage(
-                    model = getOptimizedCloudinaryUrl(goalImg),
-                    contentDescription = section.name,
-                    contentScale = ContentScale.Crop,
+            // Left square photo (if set or currently uploading)
+            if (goalImg != null || isUploadingPhoto) {
+                Box(
                     modifier = Modifier
                         .size(62.dp)
                         .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
                         .border(
                             1.dp,
                             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                             RoundedCornerShape(12.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (goalImg != null) {
+                        AsyncImage(
+                            model = getOptimizedCloudinaryUrl(goalImg),
+                            contentDescription = section.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
                         )
-                )
+                    }
+                    if (isUploadingPhoto) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = if (goalImg != null) 0.45f else 0.1f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.5.dp,
+                                color = if (goalImg != null) Color.White else MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
             }
 
             // Right side: Title on top, progress bar & meta below
@@ -771,7 +823,7 @@ private fun CompactPurposeSummaryCard(
                     } else if (categoryTotals.isNotEmpty()) {
                         Text(
                             text = categoryTotals.entries.joinToString(" · ") { (cur, sum) ->
-                                "~${formatCurrencyAmount(sum, cur)}"
+                                formatCurrencyAmount(sum, cur)
                             },
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
@@ -795,7 +847,7 @@ private fun CompactPurposeSummaryCard(
 
                 if (targetAmount != null) {
                     Text(
-                        text = "~${formatCurrencyAmount(progressCurrent, targetCurrency)} / ${formatCurrencyAmount(targetAmount, targetCurrency)}",
+                        text = "${formatCurrencyAmount(progressCurrent, targetCurrency)} / ${formatCurrencyAmount(targetAmount, targetCurrency)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -814,10 +866,13 @@ private fun CompactPurposeSummaryCard(
 @Composable
 private fun PurposeDetailView(
     section: PurposeSection,
+    isUploadingPhoto: Boolean = false,
     memberProfiles: Map<Int, UserProfileResponse>,
     onBackClick: () -> Unit,
     onEditGoalClick: () -> Unit,
+    onGoalPhotoSelected: (ByteArray) -> Unit,
     onQuickAddItemClick: () -> Unit,
+    onDeletePurposeClick: () -> Unit,
     onPhotoClick: (String) -> Unit,
     onItemClick: (RoomFinanceItemDto) -> Unit
 ) {
@@ -825,6 +880,14 @@ private fun PurposeDetailView(
     val goalImg = goal?.imageUrl?.takeIf { it.isNotBlank() }
     val targetAmount = goal?.targetAmount?.takeIf { it > 0.0 }
     val targetCurrency = goal?.currency?.uppercase() ?: "TRY"
+    var showDeletePurposeConfirm by remember { mutableStateOf(false) }
+    var pendingRawPhotoBytes by remember { mutableStateOf<ByteArray?>(null) }
+
+    val detailPhotoPicker = rememberAppImagePickerLauncher(
+        onResult = { bytes ->
+            if (bytes != null) pendingRawPhotoBytes = bytes
+        }
+    )
 
     val categoryTotals = remember(section.items) {
         section.items
@@ -898,12 +961,21 @@ private fun PurposeDetailView(
                     )
                 }
 
-                IconButton(onClick = onEditGoalClick) {
-                    Icon(
-                        imageVector = if (goal != null) Icons.Default.Edit else Icons.Default.Flag,
-                        contentDescription = stringResource(Res.string.room_finance_edit_goal_title),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onEditGoalClick) {
+                        Icon(
+                            imageVector = if (goal != null) Icons.Default.Edit else Icons.Default.Flag,
+                            contentDescription = stringResource(Res.string.room_finance_edit_goal_title),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    IconButton(onClick = { showDeletePurposeConfirm = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = stringResource(Res.string.action_delete),
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
         }
@@ -920,17 +992,87 @@ private fun PurposeDetailView(
                     modifier = Modifier.fillMaxWidth().padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    if (goalImg != null) {
-                        AsyncImage(
-                            model = getOptimizedCloudinaryUrl(goalImg),
-                            contentDescription = section.name,
-                            contentScale = ContentScale.Crop,
+                    if (goalImg != null || isUploadingPhoto) {
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(148.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable { onPhotoClick(goalImg) }
-                        )
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (goalImg != null) {
+                                AsyncImage(
+                                    model = getOptimizedCloudinaryUrl(goalImg),
+                                    contentDescription = section.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clickable(enabled = !isUploadingPhoto) { onPhotoClick(goalImg) }
+                                )
+                            }
+                            if (isUploadingPhoto) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = if (goalImg != null) 0.45f else 0.08f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(30.dp),
+                                        strokeWidth = 3.dp,
+                                        color = if (goalImg != null) Color.White else MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            } else {
+                                Surface(
+                                    onClick = { detailPhotoPicker.launch() },
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.55f),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(8.dp)
+                                        .size(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.CameraAlt,
+                                            contentDescription = stringResource(Res.string.room_finance_goal_photo_change),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Surface(
+                            onClick = { detailPhotoPicker.launch() },
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CameraAlt,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(Res.string.room_finance_goal_photo_add),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                     }
 
                     if (targetAmount != null) {
@@ -955,7 +1097,7 @@ private fun PurposeDetailView(
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Text(
-                                    text = "~${formatCurrencyAmount(progressCurrent, targetCurrency)} / ${formatCurrencyAmount(targetAmount, targetCurrency)}",
+                                    text = "${formatCurrencyAmount(progressCurrent, targetCurrency)} / ${formatCurrencyAmount(targetAmount, targetCurrency)}",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -977,7 +1119,7 @@ private fun PurposeDetailView(
                     } else if (categoryTotals.isNotEmpty()) {
                         Text(
                             text = categoryTotals.entries.joinToString(" · ") { (cur, sum) ->
-                                "~${formatCurrencyAmount(sum, cur)}"
+                                formatCurrencyAmount(sum, cur)
                             },
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
@@ -1083,6 +1225,42 @@ private fun PurposeDetailView(
             }
         }
     }
+
+    pendingRawPhotoBytes?.let { rawBytes ->
+        ImageCropDialog(
+            imageBytes = rawBytes,
+            isCircular = false,
+            onImageCropped = { croppedBytes ->
+                pendingRawPhotoBytes = null
+                onGoalPhotoSelected(croppedBytes)
+            },
+            onDismiss = { pendingRawPhotoBytes = null }
+        )
+    }
+
+    if (showDeletePurposeConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeletePurposeConfirm = false },
+            title = { Text(stringResource(Res.string.room_finance_delete_goal_confirm_title)) },
+            text = { Text(stringResource(Res.string.room_finance_delete_goal_confirm_desc, section.name)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeletePurposeConfirm = false
+                        onDeletePurposeClick()
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(stringResource(Res.string.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeletePurposeConfirm = false }) {
+                    Text(stringResource(Res.string.cancel))
+                }
+            }
+        )
+    }
 }
 
 /**
@@ -1150,7 +1328,7 @@ private fun FinanceAssetProgressRow(
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
-                    text = "~${formatCurrencyAmount(item.estimatedValue, item.currency)}",
+                    text = formatCurrencyAmount(item.estimatedValue, item.currency),
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -1586,7 +1764,8 @@ private fun AddFinanceItemBottomSheet(
         currency: String,
         note: String?,
         colorHex: String?,
-        goalTargetAmount: Double?
+        goalTargetAmount: Double?,
+        goalImageBytes: ByteArray?
     ) -> Unit
 ) {
     val defaultUnit = stringResource(Res.string.room_finance_unit_pcs)
@@ -1614,8 +1793,17 @@ private fun AddFinanceItemBottomSheet(
 
     val existingGoalForSelected = goalsByLowerName[selectedCategory.trim().lowercase()]
     val shouldShowGoalTargetField = lockedCategory == null && existingGoalForSelected?.targetAmount == null
+    val shouldShowGoalPhotoPicker = lockedCategory == null && existingGoalForSelected?.imageUrl.isNullOrBlank()
 
     var goalTargetText by remember(selectedCategory) { mutableStateOf("") }
+    var pendingRawGoalPhoto by remember { mutableStateOf<ByteArray?>(null) }
+    var selectedGoalPhotoBytes by remember(selectedCategory) { mutableStateOf<ByteArray?>(null) }
+
+    val addSheetPhotoPicker = rememberAppImagePickerLauncher(
+        onResult = { bytes ->
+            if (bytes != null) pendingRawGoalPhoto = bytes
+        }
+    )
 
     var title by remember { mutableStateOf("") }
     var quantityText by remember { mutableStateOf("") }
@@ -1691,6 +1879,10 @@ private fun AddFinanceItemBottomSheet(
                     goalTargetText = goalTargetText,
                     onGoalTargetChange = { goalTargetText = it },
                     showGoalTargetField = shouldShowGoalTargetField,
+                    selectedGoalPhotoBytes = selectedGoalPhotoBytes,
+                    showGoalPhotoPicker = shouldShowGoalPhotoPicker,
+                    onPickGoalPhotoClick = { addSheetPhotoPicker.launch() },
+                    onClearGoalPhotoClick = { selectedGoalPhotoBytes = null },
                     selectedColorHex = selectedColorHex,
                     onColorSelect = { selectedColorHex = it },
                     title = title,
@@ -1723,7 +1915,8 @@ private fun AddFinanceItemBottomSheet(
                             currency,
                             note.trim().takeIf { it.isNotBlank() },
                             selectedColorHex,
-                            parsedGoalTarget
+                            parsedGoalTarget,
+                            selectedGoalPhotoBytes
                         )
                     }
                 },
@@ -1741,6 +1934,18 @@ private fun AddFinanceItemBottomSheet(
                 )
             }
         }
+    }
+
+    pendingRawGoalPhoto?.let { rawBytes ->
+        ImageCropDialog(
+            imageBytes = rawBytes,
+            isCircular = false,
+            onImageCropped = { croppedBytes ->
+                pendingRawGoalPhoto = null
+                selectedGoalPhotoBytes = croppedBytes
+            },
+            onDismiss = { pendingRawGoalPhoto = null }
+        )
     }
 }
 
@@ -2056,6 +2261,10 @@ private fun FinanceFormFields(
     goalTargetText: String = "",
     onGoalTargetChange: (String) -> Unit = {},
     showGoalTargetField: Boolean = false,
+    selectedGoalPhotoBytes: ByteArray? = null,
+    showGoalPhotoPicker: Boolean = false,
+    onPickGoalPhotoClick: () -> Unit = {},
+    onClearGoalPhotoClick: () -> Unit = {},
     selectedColorHex: String,
     onColorSelect: (String) -> Unit,
     title: String,
@@ -2133,6 +2342,65 @@ private fun FinanceFormFields(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+
+        if (showGoalPhotoPicker) {
+            Surface(
+                onClick = onPickGoalPhotoClick,
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (selectedGoalPhotoBytes != null) 112.dp else 52.dp)
+            ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (selectedGoalPhotoBytes != null) {
+                        AsyncImage(
+                            model = selectedGoalPhotoBytes,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Surface(
+                            onClick = onClearGoalPhotoClick,
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.6f),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(8.dp)
+                                .size(30.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = stringResource(Res.string.room_finance_goal_photo_remove),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CameraAlt,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = stringResource(Res.string.room_finance_goal_photo_add),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Asset Color Picker Swatches
@@ -2254,10 +2522,10 @@ private fun FinanceFormFields(
     }
 }
 
-private fun resolveAssetColor(colorHex: String?, title: String, fallbackIndex: Int): Color {
+private fun resolveAssetColor(colorHex: String?, title: String, fallbackIndex: Int = 0): Color {
     val parsed = parseHexColorOrNull(colorHex)
     if (parsed != null) return parsed
-    val idx = (abs(title.hashCode()) + fallbackIndex) % AssetColorPalette.size
+    val idx = abs(title.hashCode()) % AssetColorPalette.size
     return AssetColorPalette[idx].second
 }
 

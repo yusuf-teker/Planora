@@ -640,6 +640,7 @@ fun PlanRoomDetailScreen(
                                 isPremium = state.isPremium,
                                 isLoading = state.isFinanceLoading,
                                 isEstimating = state.isEstimatingFinance,
+                                uploadingGoalNames = state.uploadingFinanceGoalNames,
                                 goals = state.financeGoals,
                                 items = state.financeItems,
                                 memberProfiles = state.memberProfiles,

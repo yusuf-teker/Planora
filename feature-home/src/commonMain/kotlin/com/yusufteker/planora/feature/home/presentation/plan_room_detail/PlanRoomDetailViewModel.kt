@@ -246,23 +246,33 @@ class PlanRoomDetailViewModel(
     private fun createFinanceGoal(event: PlanRoomDetailEvent.OnCreateFinanceGoal) {
         val roomId = currentState.roomId
         if (roomId.isBlank() || !currentState.isPremium) return
+        val goalKey = event.name.trim().lowercase()
         viewModelScope.launch {
-            val result = planRepository.createRoomFinanceGoal(
-                roomId = roomId,
-                request = com.yusufteker.planora.shared.api.CreateRoomFinanceGoalRequest(
-                    name = event.name,
-                    targetAmount = event.targetAmount,
-                    currency = event.currency
+            if (event.imageBytes != null) {
+                setState { copy(uploadingFinanceGoalNames = uploadingFinanceGoalNames + goalKey) }
+            }
+            try {
+                val result = planRepository.createRoomFinanceGoal(
+                    roomId = roomId,
+                    request = com.yusufteker.planora.shared.api.CreateRoomFinanceGoalRequest(
+                        name = event.name,
+                        targetAmount = event.targetAmount,
+                        currency = event.currency
+                    )
                 )
-            )
-            if (result.isSuccess) {
-                val createdGoal = result.getOrNull()
-                if (event.imageBytes != null && createdGoal != null && !createdGoal.id.startsWith("local_")) {
-                    planRepository.uploadRoomFinanceGoalImage(roomId, createdGoal.id, event.imageBytes)
+                if (result.isSuccess) {
+                    val createdGoal = result.getOrNull()
+                    if (event.imageBytes != null && createdGoal != null && !createdGoal.id.startsWith("local_")) {
+                        planRepository.uploadRoomFinanceGoalImage(roomId, createdGoal.id, event.imageBytes)
+                    }
+                    setEffect(PlanRoomDetailEffect.ShowToast(getString(Res.string.room_finance_goal_saved_toast)))
+                } else {
+                    setEffect(PlanRoomDetailEffect.ShowToast(result.exceptionOrNull()?.message ?: getString(Res.string.error_operation_failed)))
                 }
-                setEffect(PlanRoomDetailEffect.ShowToast(getString(Res.string.room_finance_goal_saved_toast)))
-            } else {
-                setEffect(PlanRoomDetailEffect.ShowToast(result.exceptionOrNull()?.message ?: getString(Res.string.error_operation_failed)))
+            } finally {
+                if (event.imageBytes != null) {
+                    setState { copy(uploadingFinanceGoalNames = uploadingFinanceGoalNames - goalKey) }
+                }
             }
         }
     }
@@ -273,29 +283,39 @@ class PlanRoomDetailViewModel(
     private fun updateFinanceGoal(event: PlanRoomDetailEvent.OnUpdateFinanceGoal) {
         val roomId = currentState.roomId
         if (roomId.isBlank() || !currentState.isPremium) return
+        val goalKey = event.name.trim().lowercase()
         viewModelScope.launch {
-            val result = planRepository.updateRoomFinanceGoal(
-                roomId = roomId,
-                goalId = event.goalId,
-                request = com.yusufteker.planora.shared.api.UpdateRoomFinanceGoalRequest(
-                    name = event.name,
-                    targetAmount = event.targetAmount,
-                    currency = event.currency
+            if (event.imageBytes != null) {
+                setState { copy(uploadingFinanceGoalNames = uploadingFinanceGoalNames + goalKey) }
+            }
+            try {
+                val result = planRepository.updateRoomFinanceGoal(
+                    roomId = roomId,
+                    goalId = event.goalId,
+                    request = com.yusufteker.planora.shared.api.UpdateRoomFinanceGoalRequest(
+                        name = event.name,
+                        targetAmount = event.targetAmount,
+                        currency = event.currency
+                    )
                 )
-            )
-            if (result.isSuccess) {
-                val updatedGoal = result.getOrNull()
-                val effectiveGoalId = updatedGoal?.id ?: event.goalId
-                if (!effectiveGoalId.startsWith("local_")) {
-                    if (event.imageBytes != null) {
-                        planRepository.uploadRoomFinanceGoalImage(roomId, effectiveGoalId, event.imageBytes)
-                    } else if (event.removeImage) {
-                        planRepository.deleteRoomFinanceGoalImage(roomId, effectiveGoalId)
+                if (result.isSuccess) {
+                    val updatedGoal = result.getOrNull()
+                    val effectiveGoalId = updatedGoal?.id ?: event.goalId
+                    if (!effectiveGoalId.startsWith("local_")) {
+                        if (event.imageBytes != null) {
+                            planRepository.uploadRoomFinanceGoalImage(roomId, effectiveGoalId, event.imageBytes)
+                        } else if (event.removeImage) {
+                            planRepository.deleteRoomFinanceGoalImage(roomId, effectiveGoalId)
+                        }
                     }
+                    setEffect(PlanRoomDetailEffect.ShowToast(getString(Res.string.room_finance_goal_updated_toast)))
+                } else {
+                    setEffect(PlanRoomDetailEffect.ShowToast(result.exceptionOrNull()?.message ?: getString(Res.string.error_operation_failed)))
                 }
-                setEffect(PlanRoomDetailEffect.ShowToast(getString(Res.string.room_finance_goal_updated_toast)))
-            } else {
-                setEffect(PlanRoomDetailEffect.ShowToast(result.exceptionOrNull()?.message ?: getString(Res.string.error_operation_failed)))
+            } finally {
+                if (event.imageBytes != null) {
+                    setState { copy(uploadingFinanceGoalNames = uploadingFinanceGoalNames - goalKey) }
+                }
             }
         }
     }
