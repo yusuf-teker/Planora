@@ -1356,6 +1356,9 @@ class PlanRepositoryImpl(
 
     override suspend fun fetchRoomFinanceItems(roomId: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
+            // First push any offline / local-only finance items so they exist on the server
+            syncUnsyncedRoomFinance(roomId)
+
             val remoteItems = planApi.getRoomFinanceItems(roomId)
             database.planoraDatabaseQueries.transaction {
                 val unsyncedIds = database.planoraDatabaseQueries
@@ -1599,6 +1602,8 @@ class PlanRepositoryImpl(
 
     override suspend fun fetchRoomFinanceGoals(roomId: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
+            syncUnsyncedRoomFinance(roomId)
+
             val remoteGoals = planApi.getRoomFinanceGoals(roomId)
             database.planoraDatabaseQueries.transaction {
                 val unsyncedIds = database.planoraDatabaseQueries
@@ -1817,10 +1822,138 @@ class PlanRepositoryImpl(
         }
     }
 
+    /**
+     * Pushes any locally saved (`isSynced = 0`) finance goals and items for [roomId] to the server
+     * and replaces temporary `local_` IDs with server-authoritative IDs.
+     */
+    private suspend fun syncUnsyncedRoomFinance(roomId: String) {
+        try {
+            val unsyncedGoals = database.planoraDatabaseQueries
+                .getUnsyncedRoomFinanceGoals()
+                .executeAsList()
+                .filter { it.roomId == roomId }
+
+            for (goal in unsyncedGoals) {
+                try {
+                    val remote = if (goal.id.startsWith("local_")) {
+                        planApi.createRoomFinanceGoal(
+                            roomId,
+                            com.yusufteker.planora.shared.api.CreateRoomFinanceGoalRequest(
+                                name = goal.name,
+                                targetAmount = goal.targetAmount,
+                                currency = goal.currency,
+                                localId = goal.id
+                            )
+                        )
+                    } else {
+                        planApi.updateRoomFinanceGoal(
+                            roomId,
+                            goal.id,
+                            com.yusufteker.planora.shared.api.UpdateRoomFinanceGoalRequest(
+                                name = goal.name,
+                                targetAmount = goal.targetAmount,
+                                currency = goal.currency
+                            )
+                        )
+                    }
+                    database.planoraDatabaseQueries.transaction {
+                        if (goal.id != remote.id) {
+                            database.planoraDatabaseQueries.deleteRoomFinanceGoalById(goal.id)
+                        }
+                        database.planoraDatabaseQueries.insertRoomFinanceGoal(
+                            id = remote.id,
+                            roomId = remote.roomId,
+                            name = remote.name,
+                            targetAmount = remote.targetAmount,
+                            currency = remote.currency,
+                            imageUrl = remote.imageUrl,
+                            createdBy = remote.createdBy.toLong(),
+                            createdAt = remote.createdAt,
+                            updatedAt = remote.updatedAt,
+                            isSynced = 1L
+                        )
+                    }
+                } catch (e: Exception) {
+                    Napier.w(e) { "Failed to sync unsynced finance goal ${goal.id}: ${e.message}" }
+                }
+            }
+
+            val unsyncedItems = database.planoraDatabaseQueries
+                .getUnsyncedRoomFinanceItems()
+                .executeAsList()
+                .filter { it.roomId == roomId }
+
+            for (item in unsyncedItems) {
+                try {
+                    val remote = if (item.id.startsWith("local_")) {
+                        planApi.createRoomFinanceItem(
+                            roomId,
+                            com.yusufteker.planora.shared.api.CreateRoomFinanceItemRequest(
+                                category = item.category,
+                                title = item.title,
+                                quantity = item.quantity,
+                                unit = item.unit,
+                                estimatedValue = item.estimatedValue,
+                                currency = item.currency,
+                                note = item.note,
+                                colorHex = item.colorHex,
+                                localId = item.id
+                            )
+                        )
+                    } else {
+                        planApi.updateRoomFinanceItem(
+                            roomId,
+                            item.id,
+                            com.yusufteker.planora.shared.api.UpdateRoomFinanceItemRequest(
+                                category = item.category,
+                                title = item.title,
+                                quantity = item.quantity,
+                                unit = item.unit,
+                                estimatedValue = item.estimatedValue,
+                                currency = item.currency,
+                                note = item.note,
+                                colorHex = item.colorHex
+                            )
+                        )
+                    }
+                    database.planoraDatabaseQueries.transaction {
+                        if (item.id != remote.id) {
+                            database.planoraDatabaseQueries.deleteRoomFinanceItemById(item.id)
+                        }
+                        database.planoraDatabaseQueries.insertRoomFinanceItem(
+                            id = remote.id,
+                            roomId = remote.roomId,
+                            category = remote.category,
+                            title = remote.title,
+                            quantity = remote.quantity,
+                            unit = remote.unit,
+                            estimatedValue = remote.estimatedValue,
+                            currency = remote.currency,
+                            note = remote.note,
+                            colorHex = remote.colorHex,
+                            createdBy = remote.createdBy.toLong(),
+                            updatedBy = remote.updatedBy.toLong(),
+                            createdAt = remote.createdAt,
+                            updatedAt = remote.updatedAt,
+                            isSynced = 1L
+                        )
+                    }
+                } catch (e: Exception) {
+                    Napier.w(e) { "Failed to sync unsynced finance item ${item.id}: ${e.message}" }
+                }
+            }
+        } catch (e: Exception) {
+            Napier.w(e) { "syncUnsyncedRoomFinance failed for $roomId: ${e.message}" }
+        }
+    }
+
     override suspend fun estimateRoomFinanceValues(
         roomId: String
     ): Result<com.yusufteker.planora.shared.api.FinanceValuationResponse> = withContext(Dispatchers.IO) {
         try {
+            // Ensure any offline/local items (e.g. created before server deploy) are pushed first
+            syncUnsyncedRoomFinance(roomId)
+
             val response = planApi.estimateRoomFinanceValues(roomId)
             if (response.updatedItems.isNotEmpty()) {
                 database.planoraDatabaseQueries.transaction {

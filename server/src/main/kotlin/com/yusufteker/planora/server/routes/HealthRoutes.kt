@@ -90,7 +90,8 @@ data class FriendWorkoutActivityDto(
     val rawText: String,
     val sportType: String,
     val caloriesBurned: Int = 0,
-    val durationMinutes: Int = 0
+    val durationMinutes: Int = 0,
+    val aiAnalysis: String? = null
 )
 
 @Serializable
@@ -1114,7 +1115,8 @@ fun Route.healthRoutes() {
                         val date: String,
                         val rawText: String,
                         val caloriesBurned: Int,
-                        val durationMinutes: Int
+                        val durationMinutes: Int,
+                        val aiAnalysis: String?
                     )
                     val explicitWorkouts = HealthWorkoutsTable.selectAll()
                         .where {
@@ -1128,7 +1130,8 @@ fun Route.healthRoutes() {
                                 date = it[HealthWorkoutsTable.date],
                                 rawText = it[HealthWorkoutsTable.rawText],
                                 caloriesBurned = it[HealthWorkoutsTable.caloriesBurned],
-                                durationMinutes = it[HealthWorkoutsTable.durationMinutes]
+                                durationMinutes = it[HealthWorkoutsTable.durationMinutes],
+                                aiAnalysis = it[HealthWorkoutsTable.aiAnalysis]
                             )
                         }
                         .filterNot { w ->
@@ -1161,7 +1164,8 @@ fun Route.healthRoutes() {
                             rawText = w.rawText,
                             sportType = detectWorkoutSportDisplay(w.rawText).sportKey,
                             caloriesBurned = w.caloriesBurned,
-                            durationMinutes = w.durationMinutes
+                            durationMinutes = w.durationMinutes,
+                            aiAnalysis = w.aiAnalysis
                         )
                     }
 
