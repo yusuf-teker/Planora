@@ -2,6 +2,9 @@ package com.yusufteker.planora.server.routes
 
 import com.yusufteker.planora.server.database.DatabaseFactory.dbQuery
 import com.yusufteker.planora.server.database.tables.*
+import com.yusufteker.planora.server.plugins.SEARCH_RATE_LIMIT
+import com.yusufteker.planora.server.plugins.SOCIAL_ACTION_RATE_LIMIT
+import com.yusufteker.planora.server.plugins.UPLOAD_RATE_LIMIT
 import com.yusufteker.planora.server.service.CloudinaryService
 import com.yusufteker.planora.shared.api.RoomMemberRole
 import com.yusufteker.planora.shared.api.UserProfileResponse
@@ -10,6 +13,7 @@ import io.ktor.server.application.call
 import io.ktor.server.auth.authenticate
 import io.ktor.server.auth.jwt.JWTPrincipal
 import io.ktor.server.auth.principal
+import io.ktor.server.plugins.ratelimit.rateLimit
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
@@ -29,12 +33,55 @@ import org.jetbrains.exposed.sql.update
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.neq
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.inList
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.time.Instant
+
+private const val MAX_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024 // 5 MB
+private val ALLOWED_IMAGE_CONTENT_TYPES = setOf("image/jpeg", "image/jpg", "image/png")
+
+private fun InputStream.readBytesLimited(maxBytes: Int): ByteArray? {
+    val buffer = ByteArray(8192)
+    val output = ByteArrayOutputStream()
+    var total = 0
+    while (true) {
+        val read = read(buffer)
+        if (read == -1) break
+        total += read
+        if (total > maxBytes) return null
+        output.write(buffer, 0, read)
+    }
+    return output.toByteArray()
+}
+
+private fun isAllowedImageSignature(bytes: ByteArray): Boolean {
+    if (bytes.size >= 3 &&
+        bytes[0] == 0xFF.toByte() &&
+        bytes[1] == 0xD8.toByte() &&
+        bytes[2] == 0xFF.toByte()
+    ) {
+        return true // JPEG
+    }
+    if (bytes.size >= 8 &&
+        bytes[0] == 0x89.toByte() &&
+        bytes[1] == 0x50.toByte() &&
+        bytes[2] == 0x4E.toByte() &&
+        bytes[3] == 0x47.toByte() &&
+        bytes[4] == 0x0D.toByte() &&
+        bytes[5] == 0x0A.toByte() &&
+        bytes[6] == 0x1A.toByte() &&
+        bytes[7] == 0x0A.toByte()
+    ) {
+        return true // PNG
+    }
+    return false
+}
 
 fun Route.userRoutes() {
     authenticate("auth-jwt") {
         route("/users") {
 
+            rateLimit(UPLOAD_RATE_LIMIT) {
             post("/profile-image") {
                 val currentUserId = call.principal<JWTPrincipal>()?.payload?.getClaim("userId")?.asInt()
                 if (currentUserId == null) {
@@ -44,16 +91,35 @@ fun Route.userRoutes() {
 
                 val multipartData = call.receiveMultipart()
                 var imageBytes: ByteArray? = null
+                var contentTypeHeader: String? = null
+                var fileTooLarge = false
 
                 multipartData.forEachPart { part ->
-                    if (part is PartData.FileItem) {
-                        imageBytes = part.streamProvider().readBytes()
+                    if (part is PartData.FileItem && imageBytes == null && !fileTooLarge) {
+                        contentTypeHeader = part.contentType?.withoutParameters()?.toString()?.lowercase()
+                        val read = part.streamProvider().use { it.readBytesLimited(MAX_PROFILE_IMAGE_BYTES) }
+                        if (read == null) {
+                            fileTooLarge = true
+                        } else {
+                            imageBytes = read
+                        }
                     }
                     part.dispose()
                 }
 
-                if (imageBytes == null) {
+                if (fileTooLarge) {
+                    call.respond(HttpStatusCode.PayloadTooLarge, "Image size must not exceed 5 MB")
+                    return@post
+                }
+
+                val bytes = imageBytes
+                if (bytes == null || bytes.isEmpty()) {
                     call.respond(HttpStatusCode.BadRequest, "No image found")
+                    return@post
+                }
+
+                if (contentTypeHeader !in ALLOWED_IMAGE_CONTENT_TYPES || !isAllowedImageSignature(bytes)) {
+                    call.respond(HttpStatusCode.UnsupportedMediaType, "Only JPEG and PNG images are allowed")
                     return@post
                 }
 
@@ -64,9 +130,10 @@ fun Route.userRoutes() {
                 }
 
                 val secureUrl = try {
-                    com.yusufteker.planora.server.service.CloudinaryService.uploadProfileImage(imageBytes!!, currentUserId)
+                    CloudinaryService.uploadProfileImage(bytes, currentUserId)
                 } catch (e: Exception) {
-                    call.respond(HttpStatusCode.InternalServerError, "Failed to upload image: ${e.message}")
+                    call.application.environment.log.error("Failed to upload profile image for userId=$currentUserId", e)
+                    call.respond(HttpStatusCode.InternalServerError, "Failed to upload image")
                     return@post
                 }
 
@@ -81,7 +148,9 @@ fun Route.userRoutes() {
 
                 call.respond(HttpStatusCode.OK, mapOf("profileImageUrl" to secureUrl))
             }
+            }
 
+            rateLimit(SEARCH_RATE_LIMIT) {
             get("/search") {
                 val currentUserId = call.principal<JWTPrincipal>()?.payload?.getClaim("userId")?.asInt()
                 val query = call.request.queryParameters["q"]?.lowercase()?.trim() ?: ""
@@ -127,7 +196,7 @@ fun Route.userRoutes() {
                         UserProfileResponse(
                             id = user.id.value,
                             name = user.name,
-                            email = user.email,
+                            email = "",
                             avatarId = user.avatarId,
                             followersCount = followersCount,
                             followingCount = followingCount,
@@ -138,13 +207,14 @@ fun Route.userRoutes() {
                             username = user.username,
                             profileImageUrl = user.profileImageUrl,
                             isPremium = user.isPremiumActive(),
-                            premiumUntil = user.premiumUntil?.toString()
+                            premiumUntil = null
                         )
                     }
                     com.yusufteker.planora.shared.api.SearchUsersResponse(usersResponse)
                 }
 
                 call.respond(HttpStatusCode.OK, response)
+            }
             }
 
             // /users/{userId}/profile endpoint'i, kullanıcı profili bilgilerini döndürür.
@@ -182,10 +252,11 @@ fun Route.userRoutes() {
                         (CalendarAccessTable.granterId eq targetUserId)
                     }.firstOrNull()
 
+                    val isSelf = targetUserId == currentUserId
                     UserProfileResponse(
                         id = user.id.value,
                         name = user.name,
-                        email = user.email,
+                        email = if (isSelf) user.email else "",
                         avatarId = user.avatarId,
                         followersCount = followersCount,
                         followingCount = followingCount,
@@ -196,7 +267,7 @@ fun Route.userRoutes() {
                         username = user.username,
                         profileImageUrl = user.profileImageUrl,
                         isPremium = user.isPremiumActive(),
-                        premiumUntil = user.premiumUntil?.toString()
+                        premiumUntil = if (isSelf) user.premiumUntil?.toString() else null
                     )
                 }
 
@@ -207,6 +278,7 @@ fun Route.userRoutes() {
                 }
             }
 
+            rateLimit(SOCIAL_ACTION_RATE_LIMIT) {
             post("/{userId}/follow") {
                 val currentUserId = call.principal<JWTPrincipal>()?.payload?.getClaim("userId")?.asInt()
                 val targetUserId = call.parameters["userId"]?.toIntOrNull()
@@ -292,6 +364,7 @@ fun Route.userRoutes() {
 
                 call.respond(HttpStatusCode.OK)
             }
+            }
 
             post("/{userId}/remove-follower") {
                 val currentUserId = call.principal<JWTPrincipal>()?.payload?.getClaim("userId")?.asInt()
@@ -343,7 +416,7 @@ fun Route.userRoutes() {
                                 id = user.id.value,
                                 name = user.name,
                                 username = user.username,
-                                email = user.email,
+                                email = "",
                                 followersCount = followersCount,
                                 followingCount = followingCount,
                                 isFollowedByMe = isFollowedByMe,
@@ -353,7 +426,7 @@ fun Route.userRoutes() {
                                 calendarAccessStatus = calendarAccess?.status,
                                 profileImageUrl = user.profileImageUrl,
                                 isPremium = user.isPremiumActive(),
-                                premiumUntil = user.premiumUntil?.toString()
+                                premiumUntil = null
                             )
                         }
                 }
@@ -471,7 +544,7 @@ fun Route.userRoutes() {
                                 id = user.id.value,
                                 name = user.name,
                                 username = user.username,
-                                email = user.email,
+                                email = "",
                                 followersCount = followersCount,
                                 followingCount = followingCount,
                                 isFollowedByMe = true, // We are already querying followings
@@ -480,7 +553,7 @@ fun Route.userRoutes() {
                                 calendarAccessStatus = calendarAccess?.status,
                                 profileImageUrl = user.profileImageUrl,
                                 isPremium = user.isPremiumActive(),
-                                premiumUntil = user.premiumUntil?.toString()
+                                premiumUntil = null
                             )
                         }
                 }
@@ -500,8 +573,11 @@ fun Route.userRoutes() {
                     return@delete
                 }
 
-                dbQuery {
+                val deletedProfileImageUrl = dbQuery {
                     deleteUserAccountInternal(currentUserId)
+                }
+                if (!deletedProfileImageUrl.isNullOrBlank()) {
+                    CloudinaryService.deleteImageByUrl(deletedProfileImageUrl)
                 }
 
                 call.respond(HttpStatusCode.OK, mapOf("message" to "Account deleted successfully"))
@@ -512,9 +588,11 @@ fun Route.userRoutes() {
 
 /**
  * Kullanıcının veritabanındaki tüm ilişkilerini temizleyen ve kuruculukları devreden dahili yardımcı fonksiyon.
+ * Varsa Cloudinary'den silinmesi gereken `profileImageUrl` değerini döndürür.
  */
-fun deleteUserAccountInternal(targetUserId: Int) {
+fun deleteUserAccountInternal(targetUserId: Int): String? {
     val targetUserEntity = UserEntity.findById(targetUserId)
+    val profileImageUrlToDelete = targetUserEntity?.profileImageUrl
 
     // 0. HealthTrack Verileri (TasksTable'a FK referansı olabileceği için görevlerden önce temizle)
     val userAppointmentIds = HealthAppointmentsTable
@@ -604,6 +682,7 @@ fun deleteUserAccountInternal(targetUserId: Int) {
         EmailVerificationTokensTable.deleteWhere { email eq targetUserEntity.email }
     }
     targetUserEntity?.delete()
+    return profileImageUrlToDelete
 }
 
 

@@ -13,6 +13,9 @@ val AUTH_RATE_LIMIT = RateLimitName("auth_limit")
 val EMAIL_OTP_RATE_LIMIT = RateLimitName("email_otp_limit")
 val AI_RATE_LIMIT = RateLimitName("ai_limit")
 val GENERAL_RATE_LIMIT = RateLimitName("general_limit")
+val SEARCH_RATE_LIMIT = RateLimitName("search_limit")
+val SOCIAL_ACTION_RATE_LIMIT = RateLimitName("social_action_limit")
+val UPLOAD_RATE_LIMIT = RateLimitName("upload_limit")
 
 /**
  * Configures the Ktor [RateLimit] plugin.
@@ -43,6 +46,21 @@ fun Application.configureRateLimiting() {
         // 4. AI endpoints (10 requests per minute to protect API limits and backend resources)
         register(AI_RATE_LIMIT) {
             rateLimiter(limit = 10, refillPeriod = 60.seconds)
+        }
+
+        // 5. User search (20 requests per minute to prevent scraping/enumeration)
+        register(SEARCH_RATE_LIMIT) {
+            rateLimiter(limit = 20, refillPeriod = 60.seconds)
+        }
+
+        // 6. Social actions like follow/unfollow (10 requests per minute to prevent notification spam)
+        register(SOCIAL_ACTION_RATE_LIMIT) {
+            rateLimiter(limit = 10, refillPeriod = 60.seconds)
+        }
+
+        // 7. Image uploads (5 requests per minute to protect memory and external storage quotas)
+        register(UPLOAD_RATE_LIMIT) {
+            rateLimiter(limit = 5, refillPeriod = 60.seconds)
         }
     }
 }

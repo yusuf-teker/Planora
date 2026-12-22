@@ -5,6 +5,7 @@ import com.auth0.jwt.algorithms.Algorithm
 import com.yusufteker.planora.server.AppConfig
 import com.yusufteker.planora.server.database.DatabaseFactory.dbQuery
 import com.yusufteker.planora.server.database.tables.*
+import com.yusufteker.planora.server.service.CloudinaryService
 import com.yusufteker.planora.server.service.FcmService
 import com.yusufteker.planora.shared.api.*
 import io.ktor.http.*
@@ -378,16 +379,20 @@ fun Route.adminRoutes() {
                 return@delete
             }
 
-            val deletedUsername = dbQuery {
+            val deletedInfo = dbQuery {
                 val user = UserEntity.findById(targetId) ?: return@dbQuery null
                 val username = user.username
-                deleteUserAccountInternal(targetId)
-                username
+                val profileImageUrl = deleteUserAccountInternal(targetId)
+                username to profileImageUrl
             }
 
-            if (deletedUsername == null) {
+            if (deletedInfo == null) {
                 call.respond(HttpStatusCode.NotFound, "Silinecek kullanıcı bulunamadı.")
             } else {
+                val (deletedUsername, deletedProfileImageUrl) = deletedInfo
+                if (!deletedProfileImageUrl.isNullOrBlank()) {
+                    CloudinaryService.deleteImageByUrl(deletedProfileImageUrl)
+                }
                 call.respond(
                     HttpStatusCode.OK,
                     AdminDeleteUserResponse(
