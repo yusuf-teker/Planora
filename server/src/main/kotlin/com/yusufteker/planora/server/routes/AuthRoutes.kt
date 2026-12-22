@@ -37,14 +37,15 @@ import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.lowerCase
 import java.security.SecureRandom
 import java.time.Instant
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 private val otpSecureRandom = SecureRandom()
-private val otpFailedAttempts = ConcurrentHashMap<String, Int>()
 private const val MAX_OTP_ATTEMPTS = 5
+private const val MAX_PROFILE_NAME_LENGTH = 100
+private const val MAX_AVATAR_ID_LENGTH = 50
+private val AVATAR_ID_REGEX = Regex("^[a-zA-Z0-9_-]+$")
 
 private fun generateSecureOtp(): String = (100000 + otpSecureRandom.nextInt(900000)).toString()
 
@@ -79,7 +80,7 @@ fun Route.authRoutes() {
             }
 
             val verificationCode = generateSecureOtp()
-            otpFailedAttempts.remove("reg:$cleanEmail")
+            val verificationCodeHash = HashingService.hashOtp("reg:$cleanEmail", verificationCode)
             val expiresAt = Instant.now().plus(java.time.Duration.ofMinutes(15))
 
             dbQuery {
@@ -89,7 +90,8 @@ fun Route.authRoutes() {
 
                 com.yusufteker.planora.server.database.tables.EmailVerificationTokenEntity.new {
                     this.email = cleanEmail
-                    this.token = verificationCode
+                    this.token = verificationCodeHash
+                    this.failedAttempts = 0
                     this.expiresAt = expiresAt
                     this.createdAt = Instant.now()
                 }
@@ -130,29 +132,35 @@ fun Route.authRoutes() {
                 return@post
             }
 
-            // Doğrulama kodunu kontrol ediyoruz.
-            val regAttemptKey = "reg:$cleanEmail"
+            // Doğrulama kodunu kontrol ediyoruz (SHA-256 hash + DB tabanlı deneme sayacı).
+            val regScope = "reg:$cleanEmail"
+            val candidateCodeHash = HashingService.hashOtp(regScope, request.code)
             val tokenEntity = dbQuery {
                 com.yusufteker.planora.server.database.tables.EmailVerificationTokenEntity.find {
                     com.yusufteker.planora.server.database.tables.EmailVerificationTokensTable.email eq cleanEmail
                 }.firstOrNull()
             }
 
-            if (tokenEntity == null || tokenEntity.token != request.code) {
-                val attempts = otpFailedAttempts.merge(regAttemptKey, 1, Int::plus) ?: 1
-                if (attempts >= MAX_OTP_ATTEMPTS && tokenEntity != null) {
-                    dbQuery { tokenEntity.delete() }
-                    otpFailedAttempts.remove(regAttemptKey)
+            if (tokenEntity == null || !HashingService.constantTimeEquals(tokenEntity.token, candidateCodeHash)) {
+                if (tokenEntity != null) {
+                    dbQuery {
+                        val nextAttempts = tokenEntity.failedAttempts + 1
+                        if (nextAttempts >= MAX_OTP_ATTEMPTS) {
+                            tokenEntity.delete()
+                        } else {
+                            tokenEntity.failedAttempts = nextAttempts
+                        }
+                    }
                 }
                 call.respondError(HttpStatusCode.BadRequest, ApiErrorCode.INVALID_VERIFICATION_CODE, "Invalid verification code")
                 return@post
             }
 
             if (tokenEntity.expiresAt.isBefore(Instant.now())) {
+                dbQuery { tokenEntity.delete() }
                 call.respondError(HttpStatusCode.BadRequest, ApiErrorCode.EXPIRED_VERIFICATION_CODE, "Expired verification code")
                 return@post
             }
-            otpFailedAttempts.remove(regAttemptKey)
 
             // Güvenlik: Gelen düz metin şifreyi BCrypt ile hashliyoruz.
             val hashedPassword = HashingService.hashPassword(request.password)
@@ -173,11 +181,12 @@ fun Route.authRoutes() {
             val accessToken = TokenService.generateAccessToken(newUser.id.value, newUser.email, newUser.role)
             val refreshToken = TokenService.generateRefreshToken()
 
-            // Refresh token'ı bir sonraki yenileme işlemi için veritabanına kaydediyoruz.
+            // Refresh token'ın sadece SHA-256 hash'ini veritabanına kaydediyoruz.
+            val refreshTokenHash = HashingService.hashToken(refreshToken)
             dbQuery {
                 RefreshTokenEntity.new {
                     user = newUser
-                    token = refreshToken
+                    token = refreshTokenHash
                     expiresAt = Instant.now().plusMillis(TokenService.REFRESH_TOKEN_EXPIRATION)
                     createdAt = Instant.now()
                 }
@@ -216,11 +225,12 @@ fun Route.authRoutes() {
             val accessToken = TokenService.generateAccessToken(user.id.value, user.email, user.role)
             val refreshToken = TokenService.generateRefreshToken()
 
-            //refresh tokenı veritabanına kaydediyoruz. (Refresh tokenlar DB'de tutulur, Access tokenlar tutulmaz)
+            // Refresh token'ın sadece SHA-256 hash'ini veritabanına kaydediyoruz.
+            val refreshTokenHash = HashingService.hashToken(refreshToken)
             dbQuery {
                 RefreshTokenEntity.new {
                     this.user = user
-                    token = refreshToken
+                    token = refreshTokenHash
                     expiresAt = Instant.now().plusMillis(TokenService.REFRESH_TOKEN_EXPIRATION)
                     createdAt = Instant.now()
                 }
@@ -235,15 +245,22 @@ fun Route.authRoutes() {
         // Uygulamadaki Access Token (2 saat) süresi dolduğunda, uygulama otomatik olarak (Ktor Auth Plugin ile) bu endpoint'e gelir.
         post("/refresh") {
             val request = call.receive<RefreshTokenRequest>()
+            val incomingHash = HashingService.hashToken(request.refreshToken)
+            val now = Instant.now()
 
-            // Client -> Server: Refresh Token gönderir. Server bu tokenı veritabanında arar.
+            // Client -> Server: Refresh Token gönderir. Server hash'ini veritabanında arar.
             val refreshTokenEntity = dbQuery {
-                RefreshTokenEntity.find { RefreshTokensTable.token eq request.refreshToken }.firstOrNull()
+                RefreshTokenEntity.find { RefreshTokensTable.token eq incomingHash }.firstOrNull()
             }
 
+            if (refreshTokenEntity == null) {
+                call.respondError(HttpStatusCode.Unauthorized, ApiErrorCode.INVALID_REFRESH_TOKEN, "Invalid or expired refresh token")
+                return@post
+            }
 
-            // Token veritabanında yoksa veya süresi dolmuşsa geçersiz kılıyoruz.
-            if (refreshTokenEntity == null || refreshTokenEntity.expiresAt.isBefore(Instant.now())) {
+            val absoluteExpiresAt = refreshTokenEntity.createdAt.plusMillis(TokenService.REFRESH_TOKEN_MAX_LIFETIME)
+            if (refreshTokenEntity.expiresAt.isBefore(now) || absoluteExpiresAt.isBefore(now)) {
+                dbQuery { refreshTokenEntity.delete() }
                 call.respondError(HttpStatusCode.Unauthorized, ApiErrorCode.INVALID_REFRESH_TOKEN, "Invalid or expired refresh token")
                 return@post
             }
@@ -251,13 +268,14 @@ fun Route.authRoutes() {
             // Token geçerli ise, ilişkili kullanıcıyı buluyoruz.
             val user = dbQuery { refreshTokenEntity.user }
 
-            // Eski token geçerli olduğu için kullanıcıya yeni tokenlar veriyoruz.
+            // Eski token geçerli olduğu için kullanıcıya yeni access token veriyoruz.
             val newAccessToken = TokenService.generateAccessToken(user.id.value, user.email, user.role)
-            
+
             dbQuery {
-                // Refresh Token'ın süresini uzatıyoruz, ancak token'ı değiştirmiyoruz (Token Rotation kapatıldı).
-                // Bu sayede eşzamanlı atılan isteklerde (Concurrency) refresh token'ın silinmesi kaynaklı 401 hataları önlenir.
-                refreshTokenEntity.expiresAt = Instant.now().plusMillis(TokenService.REFRESH_TOKEN_EXPIRATION)
+                // Eşzamanlı isteklerde 401 önlemek için sliding window kullanıyoruz,
+                // ancak oturum süresini createdAt + 90 gün mutlak üst sınırıyla (absoluteExpiresAt) kısıtlıyoruz.
+                val slidingExpiresAt = now.plusMillis(TokenService.REFRESH_TOKEN_EXPIRATION)
+                refreshTokenEntity.expiresAt = if (slidingExpiresAt.isBefore(absoluteExpiresAt)) slidingExpiresAt else absoluteExpiresAt
             }
 
             // İşlem başarılı! Uygulamaya yeni token'ları ve kullanıcı bilgilerini dönüyoruz.
@@ -273,7 +291,8 @@ fun Route.authRoutes() {
 
             dbQuery {
                 if (!refreshToken.isNullOrBlank()) {
-                    RefreshTokensTable.deleteWhere { token eq refreshToken }
+                    val tokenHash = HashingService.hashToken(refreshToken)
+                    RefreshTokensTable.deleteWhere { token eq tokenHash }
                 }
                 if (!fcmToken.isNullOrBlank()) {
                     FcmTokensTable.deleteWhere { token eq fcmToken }
@@ -296,9 +315,9 @@ fun Route.authRoutes() {
 
             // Güvenlik: Kullanıcı bulunamazsa da aynı mesajı dönerek e-posta keşfini (enumeration) engelliyoruz.
             if (user != null) {
-                // 6 haneli güvenli rastgele OTP kodu üret
+                // 6 haneli güvenli rastgele OTP kodu üret, DB'de sadece scope'lu SHA-256 hash'ini sakla
                 val resetCode = generateSecureOtp()
-                otpFailedAttempts.remove("reset:$cleanEmail")
+                val resetCodeHash = HashingService.hashOtp("reset:${user.id.value}", resetCode)
                 val expiresAt = Instant.now().plus(java.time.Duration.ofMinutes(15))
 
                 dbQuery {
@@ -310,7 +329,8 @@ fun Route.authRoutes() {
                     // Yeni token kaydet
                     com.yusufteker.planora.server.database.tables.PasswordResetTokenEntity.new {
                         this.user = user
-                        this.token = resetCode
+                        this.token = resetCodeHash
+                        this.failedAttempts = 0
                         this.expiresAt = expiresAt
                         this.createdAt = Instant.now()
                     }
@@ -345,24 +365,30 @@ fun Route.authRoutes() {
                 return@post
             }
 
-            val resetAttemptKey = "reset:$cleanEmail"
+            val candidateResetHash = HashingService.hashOtp("reset:${user.id.value}", request.code)
             val resetTokenEntity = dbQuery {
                 com.yusufteker.planora.server.database.tables.PasswordResetTokenEntity.find {
                     com.yusufteker.planora.server.database.tables.PasswordResetTokensTable.userId eq user.id.value
                 }.firstOrNull()
             }
 
-            if (resetTokenEntity == null || resetTokenEntity.token != request.code) {
-                val attempts = otpFailedAttempts.merge(resetAttemptKey, 1, Int::plus) ?: 1
-                if (attempts >= MAX_OTP_ATTEMPTS && resetTokenEntity != null) {
-                    dbQuery { resetTokenEntity.delete() }
-                    otpFailedAttempts.remove(resetAttemptKey)
+            if (resetTokenEntity == null || !HashingService.constantTimeEquals(resetTokenEntity.token, candidateResetHash)) {
+                if (resetTokenEntity != null) {
+                    dbQuery {
+                        val nextAttempts = resetTokenEntity.failedAttempts + 1
+                        if (nextAttempts >= MAX_OTP_ATTEMPTS) {
+                            resetTokenEntity.delete()
+                        } else {
+                            resetTokenEntity.failedAttempts = nextAttempts
+                        }
+                    }
                 }
                 call.respondError(HttpStatusCode.BadRequest, ApiErrorCode.EXPIRED_RESET_CODE, "Invalid or expired reset code")
                 return@post
             }
 
             if (resetTokenEntity.expiresAt.isBefore(Instant.now())) {
+                dbQuery { resetTokenEntity.delete() }
                 call.respondError(HttpStatusCode.BadRequest, ApiErrorCode.EXPIRED_RESET_CODE, "Invalid or expired reset code")
                 return@post
             }
@@ -385,28 +411,33 @@ fun Route.authRoutes() {
                 return@post
             }
 
-            val resetAttemptKey = "reset:$cleanEmail"
+            val candidateResetHash = HashingService.hashOtp("reset:${user.id.value}", request.code)
             val resetTokenEntity = dbQuery {
                 com.yusufteker.planora.server.database.tables.PasswordResetTokenEntity.find {
                     com.yusufteker.planora.server.database.tables.PasswordResetTokensTable.userId eq user.id.value
                 }.firstOrNull()
             }
 
-            if (resetTokenEntity == null || resetTokenEntity.token != request.code) {
-                val attempts = otpFailedAttempts.merge(resetAttemptKey, 1, Int::plus) ?: 1
-                if (attempts >= MAX_OTP_ATTEMPTS && resetTokenEntity != null) {
-                    dbQuery { resetTokenEntity.delete() }
-                    otpFailedAttempts.remove(resetAttemptKey)
+            if (resetTokenEntity == null || !HashingService.constantTimeEquals(resetTokenEntity.token, candidateResetHash)) {
+                if (resetTokenEntity != null) {
+                    dbQuery {
+                        val nextAttempts = resetTokenEntity.failedAttempts + 1
+                        if (nextAttempts >= MAX_OTP_ATTEMPTS) {
+                            resetTokenEntity.delete()
+                        } else {
+                            resetTokenEntity.failedAttempts = nextAttempts
+                        }
+                    }
                 }
                 call.respondError(HttpStatusCode.BadRequest, ApiErrorCode.EXPIRED_RESET_CODE, "Invalid or expired reset code")
                 return@post
             }
 
             if (resetTokenEntity.expiresAt.isBefore(Instant.now())) {
+                dbQuery { resetTokenEntity.delete() }
                 call.respondError(HttpStatusCode.BadRequest, ApiErrorCode.EXPIRED_RESET_CODE, "Invalid or expired reset code")
                 return@post
             }
-            otpFailedAttempts.remove(resetAttemptKey)
 
             // Yeni şifreyi BCrypt ile hashle ve güncelle
             val newHashedPassword = HashingService.hashPassword(request.newPassword)
@@ -488,16 +519,24 @@ fun Route.authRoutes() {
                 }
 
                 val request = call.receive<com.yusufteker.planora.shared.api.UpdateProfileRequest>()
+                val cleanName = request.name.trim()
+                val cleanAvatarId = request.avatarId.trim()
 
-                // name ve avatarId güncellemesini veritabanında yapıyoruz.
+                if (cleanName.isEmpty() || cleanName.length > MAX_PROFILE_NAME_LENGTH) {
+                    call.respond(HttpStatusCode.BadRequest, "Name must be between 1 and $MAX_PROFILE_NAME_LENGTH characters")
+                    return@put
+                }
+                if (cleanAvatarId.isEmpty() || cleanAvatarId.length > MAX_AVATAR_ID_LENGTH || !AVATAR_ID_REGEX.matches(cleanAvatarId)) {
+                    call.respond(HttpStatusCode.BadRequest, "Invalid avatarId")
+                    return@put
+                }
+
+                // profileImageUrl istemciden alınmaz; yalnızca POST /users/profile-image (Cloudinary) üzerinden güncellenir.
                 val user = dbQuery {
                     val entity = UserEntity.findById(userId)
                     if (entity != null) {
-                        entity.name = request.name
-                        entity.avatarId = request.avatarId
-                        if (request.profileImageUrl != null) {
-                            entity.profileImageUrl = request.profileImageUrl
-                        }
+                        entity.name = cleanName
+                        entity.avatarId = cleanAvatarId
                     }
                     entity
                 }

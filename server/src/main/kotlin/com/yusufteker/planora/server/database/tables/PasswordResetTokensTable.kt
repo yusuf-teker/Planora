@@ -13,7 +13,8 @@ import org.jetbrains.exposed.sql.javatime.timestamp
  */
 object PasswordResetTokensTable : IntIdTable("password_reset_tokens") {
     val userId = reference("user_id", UsersTable)
-    val token = varchar("token", 6)
+    val token = varchar("token", 64)
+    val failedAttempts = integer("failed_attempts").default(0)
     val expiresAt = timestamp("expires_at")
     val createdAt = timestamp("created_at")
 }
@@ -26,6 +27,7 @@ class PasswordResetTokenEntity(id: EntityID<Int>) : IntEntity(id) {
 
     var user by UserEntity referencedOn PasswordResetTokensTable.userId
     var token by PasswordResetTokensTable.token
+    var failedAttempts by PasswordResetTokensTable.failedAttempts
     var expiresAt by PasswordResetTokensTable.expiresAt
     var createdAt by PasswordResetTokensTable.createdAt
 }

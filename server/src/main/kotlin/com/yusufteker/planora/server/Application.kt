@@ -35,6 +35,7 @@ import com.yusufteker.planora.server.routes.healthRoutes
 import com.yusufteker.planora.server.routes.appConfigRoutes
 import com.yusufteker.planora.server.routes.subscriptionRoutes
 import com.yusufteker.planora.server.routes.fcmTokenRoutes
+import com.yusufteker.planora.server.security.startTokenCleanupJob
 import com.yusufteker.planora.server.service.FcmService
 
 /**
@@ -85,6 +86,9 @@ fun Application.module() {
 
     // Firebase Init
     FcmService.init()
+
+    // Süresi dolmuş refresh ve OTP token'larını düzenli temizleyen arka plan işi
+    startTokenCleanupJob()
 
     // 5. API rotalarını yönlendir.
     routing {

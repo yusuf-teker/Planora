@@ -16,8 +16,10 @@ object TokenService {
     
     // Access token valid for 2 hours
     private const val ACCESS_TOKEN_EXPIRATION = 1000L * 60 * 60 * 2
-    // Refresh token valid for 30 days
+    // Refresh token sliding window: valid for 30 days since last refresh
     const val REFRESH_TOKEN_EXPIRATION = 1000L * 60 * 60 * 24 * 30
+    // Absolute maximum session lifetime: 90 days from initial login/register
+    const val REFRESH_TOKEN_MAX_LIFETIME = 1000L * 60 * 60 * 24 * 90
 
     // SecureRandom instance for generating cryptographically strong refresh tokens
     private val secureRandom = SecureRandom()

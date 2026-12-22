@@ -13,7 +13,8 @@ import org.jetbrains.exposed.sql.javatime.timestamp
  */
 object EmailVerificationTokensTable : IntIdTable("email_verification_tokens") {
     val email = varchar("email", 255).index()
-    val token = varchar("token", 6)
+    val token = varchar("token", 64)
+    val failedAttempts = integer("failed_attempts").default(0)
     val expiresAt = timestamp("expires_at")
     val createdAt = timestamp("created_at")
 }
@@ -26,6 +27,7 @@ class EmailVerificationTokenEntity(id: EntityID<Int>) : IntEntity(id) {
 
     var email by EmailVerificationTokensTable.email
     var token by EmailVerificationTokensTable.token
+    var failedAttempts by EmailVerificationTokensTable.failedAttempts
     var expiresAt by EmailVerificationTokensTable.expiresAt
     var createdAt by EmailVerificationTokensTable.createdAt
 }
