@@ -71,6 +71,8 @@ object DatabaseFactory {
             .dataSource(dataSource)
             .cleanDisabled(true) // Disable clean to prevent accidental wipes
             .baselineOnMigrate(true) // Eğer veritabanı boşsa, mevcut şemayı baseline olarak kabul et.
+            .ignoreMigrationPatterns("*:missing") // Ortak DB'deki farklı servis/sürüm migration'ları nedeniyle açılış çökmesini önle
+            .outOfOrder(true)
             .load()
 
         flyway.migrate()
