@@ -357,7 +357,13 @@ open class FakePlanRepository : PlanRepository {
         return Result.success(Unit)
     }
 
+    override fun observeAllFinanceItems(): Flow<List<com.yusufteker.planora.shared.api.RoomFinanceItemDto>> =
+        financeItemsFlow
+
     private val financeGoalsFlow = MutableStateFlow<List<com.yusufteker.planora.shared.api.RoomFinanceGoalDto>>(emptyList())
+
+    override fun observeAllFinanceGoals(): Flow<List<com.yusufteker.planora.shared.api.RoomFinanceGoalDto>> =
+        financeGoalsFlow
 
     override fun observeRoomFinanceGoals(roomId: String): Flow<List<com.yusufteker.planora.shared.api.RoomFinanceGoalDto>> =
         financeGoalsFlow.map { goals -> goals.filter { it.roomId == roomId } }

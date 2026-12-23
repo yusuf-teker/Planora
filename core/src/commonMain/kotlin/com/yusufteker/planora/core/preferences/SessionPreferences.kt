@@ -25,7 +25,9 @@ data class HomeFilterAndViewPrefs(
     val showOnlyNextRecurring: Boolean = true,
     val showCompleted: Boolean = true,
     val showRoomTasks: Boolean = true,
-    val viewOption: TimelineViewOption = TimelineViewOption.DATE
+    val viewOption: TimelineViewOption = TimelineViewOption.DATE,
+    val isMyTasksSelected: Boolean = true,
+    val selectedSharedUserIds: Set<Int> = emptySet()
 )
 
 data class StartupSessionSnapshot(
@@ -96,6 +98,8 @@ open class SessionPreferences(
     private val aiLastQuotaDateKey = stringPreferencesKey("ai_last_quota_date")
     private val quickAddUsedTodayKey = intPreferencesKey("quick_add_used_today")
     private val quickAddLastUsageDateKey = stringPreferencesKey("quick_add_last_usage_date")
+    private val homeIsMyTasksSelectedKey = booleanPreferencesKey("home_is_my_tasks_selected")
+    private val homeSelectedSharedUserIdsKey = stringPreferencesKey("home_selected_shared_user_ids")
 
     suspend fun getAccessToken(): String? {
         return secureSettings.settings.getStringOrNull(accessTokenKeyString)
@@ -370,6 +374,8 @@ open class SessionPreferences(
             prefs.remove(aiLastQuotaDateKey)
             prefs.remove(quickAddUsedTodayKey)
             prefs.remove(quickAddLastUsageDateKey)
+            prefs.remove(homeIsMyTasksSelectedKey)
+            prefs.remove(homeSelectedSharedUserIdsKey)
         }
     }
 
@@ -473,12 +479,38 @@ open class SessionPreferences(
         } catch (_: Exception) {
             TimelineViewOption.DATE
         }
+        val storedSharedIds = prefs[homeSelectedSharedUserIdsKey]
+            ?.split(",")
+            ?.mapNotNull { it.trim().toIntOrNull() }
+            ?.toSet()
+            ?: emptySet()
+        val storedIsMySelected = prefs[homeIsMyTasksSelectedKey] ?: true
+        val effectiveIsMySelected = if (storedSharedIds.isEmpty()) true else storedIsMySelected
         return HomeFilterAndViewPrefs(
             showOnlyNextRecurring = prefs[filterShowOnlyNextRecurringKey] ?: true,
             showCompleted = prefs[filterShowCompletedKey] ?: true,
             showRoomTasks = prefs[filterShowRoomTasksKey] ?: true,
-            viewOption = viewOpt
+            viewOption = viewOpt,
+            isMyTasksSelected = effectiveIsMySelected,
+            selectedSharedUserIds = storedSharedIds
         )
+    }
+
+    /**
+     * Persists the user's last selected calendar participants on the Home screen
+     * so the same people remain selected across app launches.
+     *
+     * @param isMyTasksSelected Whether the current user's own calendar is enabled.
+     * @param selectedSharedUserIds Set of shared user IDs currently enabled on the Home screen.
+     */
+    open suspend fun saveHomeSelectedUsers(
+        isMyTasksSelected: Boolean,
+        selectedSharedUserIds: Set<Int>
+    ) {
+        dataStore.edit { prefs ->
+            prefs[homeIsMyTasksSelectedKey] = isMyTasksSelected
+            prefs[homeSelectedSharedUserIdsKey] = selectedSharedUserIds.sorted().joinToString(",")
+        }
     }
 
     suspend fun getShowOnlyNextRecurring(): Boolean {

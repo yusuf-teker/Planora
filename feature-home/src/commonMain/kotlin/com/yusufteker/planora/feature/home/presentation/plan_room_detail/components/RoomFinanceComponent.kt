@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
@@ -51,6 +52,7 @@ import com.yusufteker.planora.core.ui.components.ImageCropDialog
 import com.yusufteker.planora.core.ui.components.clearFocusOnTap
 import com.yusufteker.planora.core.ui.components.getOptimizedCloudinaryUrl
 import com.yusufteker.planora.core.ui.components.rememberAppImagePickerLauncher
+import com.yusufteker.planora.shared.api.PERSONAL_FINANCE_ROOM_ID
 import com.yusufteker.planora.shared.api.RoomFinanceGoalDto
 import com.yusufteker.planora.shared.api.RoomFinanceItemDto
 import com.yusufteker.planora.shared.api.UserProfileResponse
@@ -61,13 +63,13 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
-private val SupportedCurrencies = listOf("TRY", "USD", "EUR")
-private val GoalReachedGreen = Color(0xFF16A34A)
+internal val SupportedCurrencies = listOf("TRY", "USD", "EUR")
+internal val GoalReachedGreen = Color(0xFF16A34A)
 
 /**
  * Curated, high-contrast palette for tagging shared finance assets (e.g., Gold = Yellow, BIM = Red).
  */
-private val AssetColorPalette: List<Pair<String, Color>> = listOf(
+internal val AssetColorPalette: List<Pair<String, Color>> = listOf(
     "#EAB308" to Color(0xFFEAB308), // Altın Sarı
     "#E53935" to Color(0xFFE53935), // Kırmızı
     "#2563EB" to Color(0xFF2563EB), // Mavi
@@ -78,13 +80,17 @@ private val AssetColorPalette: List<Pair<String, Color>> = listOf(
     "#DB2777" to Color(0xFFDB2777)  // Pembe
 )
 
-private data class PurposeSection(
+internal data class PurposeSection(
     val name: String,
     val goal: RoomFinanceGoalDto?,
-    val items: List<RoomFinanceItemDto>
-)
+    val items: List<RoomFinanceItemDto>,
+    val roomId: String = PERSONAL_FINANCE_ROOM_ID,
+    val roomName: String? = null
+) {
+    val sectionKey: String get() = "${roomId}::${name.trim().lowercase()}"
+}
 
-private data class ColoredBarSegment(
+internal data class ColoredBarSegment(
     val fraction: Float,
     val color: Color
 )
@@ -640,7 +646,7 @@ fun RoomFinanceComponent(
  * the remainder shows the subtle background track.
  */
 @Composable
-private fun StackedColoredProgressBar(
+internal fun StackedColoredProgressBar(
     segments: List<ColoredBarSegment>,
     height: Dp = 8.dp,
     modifier: Modifier = Modifier
@@ -681,7 +687,7 @@ private fun StackedColoredProgressBar(
  * the top-right, and a multi-colored stacked progress bar underneath. Tapping opens [PurposeDetailView].
  */
 @Composable
-private fun CompactPurposeSummaryCard(
+internal fun CompactPurposeSummaryCard(
     section: PurposeSection,
     isUploadingPhoto: Boolean = false,
     onClick: () -> Unit
@@ -794,15 +800,40 @@ private fun CompactPurposeSummaryCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = section.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                    )
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = section.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!section.roomName.isNullOrBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Groups,
+                                    contentDescription = section.roomName,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = section.roomName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
 
                     if (targetAmount != null) {
                         val rawRatio = (progressCurrent / targetAmount).toFloat()
@@ -864,7 +895,7 @@ private fun CompactPurposeSummaryCard(
  * assets with per-asset colored progress bars, and a clean bottom button to add another asset.
  */
 @Composable
-private fun PurposeDetailView(
+internal fun PurposeDetailView(
     section: PurposeSection,
     isUploadingPhoto: Boolean = false,
     memberProfiles: Map<Int, UserProfileResponse>,
@@ -951,14 +982,37 @@ private fun PurposeDetailView(
                             contentDescription = stringResource(Res.string.back)
                         )
                     }
-                    Text(
-                        text = section.name,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = section.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!section.roomName.isNullOrBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Groups,
+                                    contentDescription = section.roomName,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = section.roomName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1362,7 +1416,7 @@ private fun FinanceAssetProgressRow(
 }
 
 @Composable
-private fun RoomFinancePremiumGate(
+internal fun RoomFinancePremiumGate(
     onUpgradeClick: () -> Unit
 ) {
     Box(
@@ -1460,7 +1514,7 @@ private fun RoomFinancePremiumGate(
 }
 
 @Composable
-private fun FinanceGoalDialog(
+internal fun FinanceGoalDialog(
     existingGoal: RoomFinanceGoalDto?,
     initialName: String? = null,
     onDismiss: () -> Unit,
@@ -1951,7 +2005,7 @@ private fun AddFinanceItemBottomSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FinanceItemDetailBottomSheet(
+internal fun FinanceItemDetailBottomSheet(
     item: RoomFinanceItemDto,
     selectablePurposes: List<String>,
     onDismiss: () -> Unit,
@@ -2252,7 +2306,7 @@ private fun FinanceItemDetailBottomSheet(
 }
 
 @Composable
-private fun FinanceFormFields(
+internal fun FinanceFormFields(
     selectedCategory: String,
     onCategorySelect: (String) -> Unit,
     selectablePurposes: List<String>,
@@ -2522,7 +2576,7 @@ private fun FinanceFormFields(
     }
 }
 
-private fun resolveAssetColor(colorHex: String?, title: String, fallbackIndex: Int = 0): Color {
+internal fun resolveAssetColor(colorHex: String?, title: String, fallbackIndex: Int = 0): Color {
     val parsed = parseHexColorOrNull(colorHex)
     if (parsed != null) return parsed
     val idx = abs(title.hashCode()) % AssetColorPalette.size
@@ -2545,7 +2599,7 @@ private fun parseHexColorOrNull(hex: String?): Color? {
     }
 }
 
-private fun parseDecimalInput(raw: String): Double? {
+internal fun parseDecimalInput(raw: String): Double? {
     val cleaned = raw.trim().replace(",", ".")
     if (cleaned.isEmpty()) return null
     return cleaned.toDoubleOrNull()
@@ -2571,7 +2625,7 @@ private fun formatQuantity(value: Double): String {
     }
 }
 
-private fun formatCurrencyAmount(value: Double, currency: String): String {
+internal fun formatCurrencyAmount(value: Double, currency: String): String {
     val symbol = currencySymbol(currency)
     val rounded = value.roundToLong()
     val formatted = if (abs(value - rounded.toDouble()) < 0.005) {

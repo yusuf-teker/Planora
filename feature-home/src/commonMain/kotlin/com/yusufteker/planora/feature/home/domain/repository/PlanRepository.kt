@@ -164,9 +164,19 @@ interface PlanRepository {
     suspend fun deleteRoomFinanceItem(roomId: String, itemId: String): Result<Unit>
 
     /**
+     * Observes all finance items across personal scope and all joined Plan Rooms from local SQLDelight.
+     */
+    fun observeAllFinanceItems(): Flow<List<com.yusufteker.planora.shared.api.RoomFinanceItemDto>>
+
+    /**
      * Observes all shared finance purposes / goals for a given Plan Room from local SQLDelight.
      */
     fun observeRoomFinanceGoals(roomId: String): Flow<List<com.yusufteker.planora.shared.api.RoomFinanceGoalDto>>
+
+    /**
+     * Observes all finance goals across personal scope and all joined Plan Rooms from local SQLDelight.
+     */
+    fun observeAllFinanceGoals(): Flow<List<com.yusufteker.planora.shared.api.RoomFinanceGoalDto>>
 
     /**
      * Refreshes shared finance purposes / goals for the given Plan Room from the backend.

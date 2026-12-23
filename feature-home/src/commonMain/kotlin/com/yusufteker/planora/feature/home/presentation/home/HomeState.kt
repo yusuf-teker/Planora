@@ -4,6 +4,8 @@ import com.yusufteker.planora.core.base.UiState
 import com.yusufteker.planora.core.utils.TimelineViewOption
 import com.yusufteker.planora.feature.home.domain.model.QuickEventPreset
 
+import com.yusufteker.planora.shared.api.RoomFinanceGoalDto
+import com.yusufteker.planora.shared.api.RoomFinanceItemDto
 import com.yusufteker.planora.shared.api.TaskDto
 import com.yusufteker.planora.shared.api.UserProfileResponse
 
@@ -44,7 +46,14 @@ data class HomeState(
     val isQuickAddRoomMembersLoading: Boolean = false,
     val isManageQuickPresetsVisible: Boolean = false,
     val editingQuickPreset: QuickEventPreset? = null,
-    val showQuickAddPremiumDialog: Boolean = false
+    val showQuickAddPremiumDialog: Boolean = false,
+    // Unified Home Goals (Personal + Shared Room Finance)
+    val financeGoals: List<RoomFinanceGoalDto> = emptyList(),
+    val financeItems: List<RoomFinanceItemDto> = emptyList(),
+    val isFinanceLoading: Boolean = false,
+    val isFinanceEstimating: Boolean = false,
+    val uploadingFinanceGoalKeys: Set<String> = emptySet(),
+    val isGoalActionSheetVisible: Boolean = false
 ) : UiState
 
 data class AccessibleUser(

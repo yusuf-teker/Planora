@@ -1177,8 +1177,23 @@
      <string name="room_finance_estimate_error_toast">Güncel değerler hesaplanamadı</string>
      <string name="room_finance_disclaimer">Tahmini piyasa verileridir, yatırım tavsiyesi değildir.</string>
 
-     <!-- Plan Karşılaştırma: Ortak Oda Finans -->
-     <string name="comparison_feature_room_finance_title">Ortak Oda Finans &amp; Birikim</string>
+     <!-- Plan Karşılaştırma: Bireysel & Oda Hedefleri -->
+     <string name="comparison_feature_room_finance_title">Bireysel &amp; Oda Hedefleri ve Birikim</string>
      <string name="comparison_feature_room_finance_free">Kullanılamaz</string>
      <string name="comparison_feature_room_finance_pro">Tam erişim — Yalnızca PRO</string>
+
+     <!-- Ana Sayfa Hedefler & FAB -->
+     <string name="timeline_option_goals">Hedefler</string>
+     <string name="action_add_goal">Hedef</string>
+     <string name="goals_filter_all">Tümü</string>
+     <string name="goals_filter_personal">Bireysel</string>
+     <string name="goals_filter_rooms">Odalar</string>
+     <string name="goals_empty_title">Henüz Hedef Yok</string>
+     <string name="goals_empty_desc">Bireysel birikimlerini ve ortak oda hedeflerini tek yerden takip et — başlamak için bir hedef veya birikim ekle.</string>
+     <string name="goals_action_sheet_title">Hedef &amp; Birikim</string>
+     <string name="goals_action_add_to_goal">Hedefe Ekle</string>
+     <string name="goals_action_new_goal">Yeni Hedef</string>
+     <string name="goals_action_select_goal_label">Hedef Seç</string>
+     <string name="goals_action_scope_label">Hedef Kapsamı</string>
+     <string name="goals_action_create_goal_cta">Hedef Oluştur</string>
 </resources>

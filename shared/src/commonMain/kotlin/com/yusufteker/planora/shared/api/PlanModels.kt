@@ -312,7 +312,18 @@ data class UpdateRoomFinanceItemRequest(
 )
 
 /**
- * Shared finance purpose / goal (e.g. "Yatırım", "Tatil") belonging to a Plan Room (Premium feature).
+ * Sentinel roomId representing a user's private/personal finance goals and items
+ * (stored as `room_id = NULL` on the server and scoped exclusively to the authenticated user).
+ */
+const val PERSONAL_FINANCE_ROOM_ID: String = "personal"
+
+/**
+ * Returns `true` if this roomId represents personal (non-room) finance data.
+ */
+fun String.isPersonalFinanceRoom(): Boolean = this == PERSONAL_FINANCE_ROOM_ID
+
+/**
+ * Shared finance purpose / goal (e.g. "Yatırım", "Tatil") belonging to a Plan Room or personal scope (Premium feature).
  *
  * Optionally carries a [targetAmount] in [currency] so room members can track percentage progress
  * toward their savings goal as assets are added.

@@ -53,5 +53,59 @@ sealed interface HomeEvent : UiEvent {
     data class PinSuggestedPreset(val preset: com.yusufteker.planora.feature.home.domain.model.QuickEventPreset) : HomeEvent
     data object DismissQuickAddPremiumDialog : HomeEvent
     data object UpgradeToPremiumFromQuickAdd : HomeEvent
+
+    // Unified Home Goals (Personal + Shared Room Finance)
+    data object OpenGoalActionSheet : HomeEvent
+    data object DismissGoalActionSheet : HomeEvent
+    data object RefreshFinanceData : HomeEvent
+    data class CreateFinanceGoal(
+        val roomId: String,
+        val name: String,
+        val targetAmount: Double?,
+        val currency: String,
+        val imageBytes: ByteArray? = null
+    ) : HomeEvent
+    data class UpdateFinanceGoal(
+        val roomId: String,
+        val goalId: String,
+        val name: String,
+        val targetAmount: Double?,
+        val currency: String,
+        val imageBytes: ByteArray? = null,
+        val removeImage: Boolean = false
+    ) : HomeEvent
+    data class DeleteFinanceGoal(val roomId: String, val goalId: String) : HomeEvent
+    data class CreateFinanceItem(
+        val roomId: String,
+        val category: String,
+        val title: String,
+        val quantity: Double,
+        val unit: String,
+        val estimatedValue: Double,
+        val currency: String,
+        val note: String?,
+        val colorHex: String?
+    ) : HomeEvent
+    data class UpdateFinanceItem(
+        val roomId: String,
+        val itemId: String,
+        val category: String,
+        val title: String,
+        val quantity: Double,
+        val unit: String,
+        val estimatedValue: Double,
+        val currency: String,
+        val note: String?,
+        val colorHex: String?
+    ) : HomeEvent
+    data class AddToFinanceItem(
+        val item: com.yusufteker.planora.shared.api.RoomFinanceItemDto,
+        val addedQuantity: Double,
+        val newEstimatedValue: Double,
+        val note: String?
+    ) : HomeEvent
+    data class DeleteFinanceItem(val roomId: String, val itemId: String) : HomeEvent
+    data object EstimateAllFinanceValues : HomeEvent
+    data object UpgradeToPremiumFromGoals : HomeEvent
 }
 

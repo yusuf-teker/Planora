@@ -1567,7 +1567,76 @@ class PlanRepositoryImpl(
         }
     }
 
+    override fun observeAllFinanceItems(): Flow<List<com.yusufteker.planora.shared.api.RoomFinanceItemDto>> {
+        return try {
+            database.planoraDatabaseQueries
+                .getAllRoomFinanceItems()
+                .asFlow()
+                .mapToList(Dispatchers.IO)
+                .map { entities ->
+                    entities.map { entity ->
+                        com.yusufteker.planora.shared.api.RoomFinanceItemDto(
+                            id = entity.id,
+                            roomId = entity.roomId,
+                            category = entity.category,
+                            title = entity.title,
+                            quantity = entity.quantity,
+                            unit = entity.unit,
+                            estimatedValue = entity.estimatedValue,
+                            currency = entity.currency,
+                            note = entity.note,
+                            colorHex = entity.colorHex,
+                            createdBy = entity.createdBy.toInt(),
+                            updatedBy = entity.updatedBy.toInt(),
+                            createdAt = entity.createdAt,
+                            updatedAt = entity.updatedAt,
+                            isSynced = entity.isSynced == 1L
+                        )
+                    }
+                }
+                .catch { e ->
+                    Napier.e(e) { "Error observing all finance items: ${e.message}" }
+                    emit(emptyList())
+                }
+        } catch (e: Exception) {
+            Napier.e(e) { "Error initiating observeAllFinanceItems: ${e.message}" }
+            flowOf(emptyList())
+        }
+    }
+
     // --- ROOM FINANCE GOALS (PREMIUM, OFFLINE-FIRST) ---
+
+    override fun observeAllFinanceGoals(): Flow<List<com.yusufteker.planora.shared.api.RoomFinanceGoalDto>> {
+        return try {
+            database.planoraDatabaseQueries
+                .getAllRoomFinanceGoals()
+                .asFlow()
+                .mapToList(Dispatchers.IO)
+                .map { entities ->
+                    entities.map { entity ->
+                        com.yusufteker.planora.shared.api.RoomFinanceGoalDto(
+                            id = entity.id,
+                            roomId = entity.roomId,
+                            name = entity.name,
+                            targetAmount = entity.targetAmount,
+                            currency = entity.currency,
+                            imageUrl = entity.imageUrl,
+                            createdBy = entity.createdBy.toInt(),
+                            createdAt = entity.createdAt,
+                            updatedAt = entity.updatedAt,
+                            isSynced = entity.isSynced == 1L
+                        )
+                    }
+                }
+                .catch { e ->
+                    Napier.e(e) { "Error observing all finance goals: ${e.message}" }
+                    emit(emptyList())
+                }
+        } catch (e: Exception) {
+            Napier.e(e) { "Error initiating observeAllFinanceGoals: ${e.message}" }
+            flowOf(emptyList())
+        }
+    }
 
     override fun observeRoomFinanceGoals(roomId: String): Flow<List<com.yusufteker.planora.shared.api.RoomFinanceGoalDto>> {
         return try {

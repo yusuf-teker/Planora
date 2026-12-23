@@ -6,10 +6,15 @@ import com.yusufteker.planora.core.utils.getCurrentTimeMs
 import com.yusufteker.planora.core.utils.getDefaultTaskDeadlineMs
 
 import com.yusufteker.planora.feature.home.domain.repository.PlanRepository
+import com.yusufteker.planora.shared.api.CreateRoomFinanceGoalRequest
+import com.yusufteker.planora.shared.api.CreateRoomFinanceItemRequest
 import com.yusufteker.planora.shared.api.CreateTaskRequest
 import com.yusufteker.planora.shared.api.ItemDetails
+import com.yusufteker.planora.shared.api.PERSONAL_FINANCE_ROOM_ID
 import com.yusufteker.planora.shared.api.TaskPriority
 import com.yusufteker.planora.shared.api.TaskType
+import com.yusufteker.planora.shared.api.UpdateRoomFinanceGoalRequest
+import com.yusufteker.planora.shared.api.UpdateRoomFinanceItemRequest
 import com.yusufteker.planora.shared.api.extractBaseTaskId
 
 import com.yusufteker.planora.core.utils.TimelineViewOption
@@ -104,19 +109,35 @@ class HomeViewModel(
                     showRoomTasks = prefs.showRoomTasks
                 )
                 setState {
+                    val effectiveSelectedShared = if (accessibleUsers.isNotEmpty()) {
+                        val validIds = accessibleUsers.map { it.userId }.toSet()
+                        prefs.selectedSharedUserIds.intersect(validIds)
+                    } else {
+                        prefs.selectedSharedUserIds
+                    }
+                    val effectiveIsMySelected = if (effectiveSelectedShared.isEmpty()) true else prefs.isMyTasksSelected
                     copy(
                         filterOptions = newFilterOptions,
                         viewOption = prefs.viewOption,
+                        isMyTasksSelected = effectiveIsMySelected,
+                        selectedSharedUserIds = effectiveSelectedShared,
                         upcomingTasks = if (this.allFetchedTasks.isNotEmpty()) {
                             this.getFilteredTasks(
                                 options = newFilterOptions,
-                                viewOpt = prefs.viewOption
+                                viewOpt = prefs.viewOption,
+                                selectedUsers = effectiveSelectedShared,
+                                isIncludeMy = effectiveIsMySelected
                             )
                         } else {
                             this.upcomingTasks
                         },
                         isPreferencesLoading = false
                     )
+                }
+                // Fetch shared tasks for any persisted shared users
+                val persistedSharedIds = state.value.selectedSharedUserIds
+                if (persistedSharedIds.isNotEmpty()) {
+                    fetchSharedTasksForUsers(persistedSharedIds)
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -222,7 +243,12 @@ class HomeViewModel(
         // Observe plan rooms to associate room metadata with tasks
         launch {
             planRepository.observeAllPlanRooms().collect { rooms ->
-                setState { copy(planRooms = rooms.associateBy { it.id }) }
+                val prevRoomIds = state.value.planRooms.keys
+                val nextRooms = rooms.associateBy { it.id }
+                setState { copy(planRooms = nextRooms) }
+                if (state.value.isPremium && nextRooms.keys != prevRoomIds && nextRooms.isNotEmpty()) {
+                    refreshAllFinanceData()
+                }
             }
         }
 
@@ -242,7 +268,30 @@ class HomeViewModel(
                         profileImageUrl = it.profileImageUrl
                     )
                 }
-                setState { copy(accessibleUsers = users) }
+                setState {
+                    val validIds = users.map { it.userId }.toSet()
+                    val filteredSelected = if (users.isEmpty()) {
+                        selectedSharedUserIds
+                    } else {
+                        selectedSharedUserIds.intersect(validIds)
+                    }
+                    val finalIsMy = if (filteredSelected.isEmpty()) true else isMyTasksSelected
+                    copy(
+                        accessibleUsers = users,
+                        selectedSharedUserIds = filteredSelected,
+                        isMyTasksSelected = finalIsMy,
+                        upcomingTasks = getFilteredTasks(
+                            selectedUsers = filteredSelected,
+                            isIncludeMy = finalIsMy
+                        )
+                    )
+                }
+                val toFetch = state.value.selectedSharedUserIds.filterNot {
+                    state.value.sharedTasksByUser.containsKey(it)
+                }.toSet()
+                if (toFetch.isNotEmpty()) {
+                    fetchSharedTasksForUsers(toFetch)
+                }
             }
         }
         
@@ -276,12 +325,28 @@ class HomeViewModel(
         launch {
             sessionPreferences.isPremiumFlow.collect { premium ->
                 setState { copy(isPremium = premium) }
+                if (premium) {
+                    refreshAllFinanceData()
+                }
             }
         }
 
         launch {
             sessionPreferences.quickAddUsedTodayFlow.collect { usedToday ->
                 setState { copy(quickAddUsedToday = usedToday) }
+            }
+        }
+
+        // Observe all personal + shared room finance goals and items (Offline-First)
+        launch {
+            planRepository.observeAllFinanceGoals().collect { goals ->
+                setState { copy(financeGoals = goals) }
+            }
+        }
+
+        launch {
+            planRepository.observeAllFinanceItems().collect { items ->
+                setState { copy(financeItems = items) }
             }
         }
     }
@@ -369,6 +434,9 @@ class HomeViewModel(
                 // Persist selected view option
                 launch {
                     sessionPreferences.saveViewOption(event.option)
+                }
+                if (event.option == TimelineViewOption.GOALS && state.value.isPremium) {
+                    refreshAllFinanceData()
                 }
             }
 
@@ -571,6 +639,12 @@ class HomeViewModel(
                             upcomingTasks = getFilteredTasks(isIncludeMy = newIsMySelected)
                         )
                     }
+                    launch {
+                        sessionPreferences.saveHomeSelectedUsers(
+                            isMyTasksSelected = newIsMySelected,
+                            selectedSharedUserIds = otherSelectedUsers
+                        )
+                    }
                 }
             }
 
@@ -595,6 +669,13 @@ class HomeViewModel(
                     copy(
                         selectedSharedUserIds = newSelected,
                         isMyTasksSelected = finalIsMySelected
+                    )
+                }
+
+                launch {
+                    sessionPreferences.saveHomeSelectedUsers(
+                        isMyTasksSelected = finalIsMySelected,
+                        selectedSharedUserIds = newSelected
                     )
                 }
 
@@ -735,6 +816,124 @@ class HomeViewModel(
 
             is HomeEvent.UpgradeToPremiumFromQuickAdd -> {
                 setState { copy(showQuickAddPremiumDialog = false) }
+                setEffect(HomeEffect.NavigateToPremium)
+            }
+
+            is HomeEvent.OpenGoalActionSheet -> {
+                if (!state.value.isPremium) {
+                    setEffect(HomeEffect.NavigateToPremium)
+                } else {
+                    setState { copy(isGoalActionSheetVisible = true) }
+                    refreshAllFinanceData()
+                }
+            }
+
+            is HomeEvent.DismissGoalActionSheet -> {
+                setState { copy(isGoalActionSheetVisible = false) }
+            }
+
+            is HomeEvent.RefreshFinanceData -> {
+                if (state.value.isPremium) {
+                    refreshAllFinanceData()
+                }
+            }
+
+            is HomeEvent.CreateFinanceGoal -> {
+                createFinanceGoal(
+                    roomId = event.roomId,
+                    name = event.name,
+                    targetAmount = event.targetAmount,
+                    currency = event.currency,
+                    imageBytes = event.imageBytes
+                )
+            }
+
+            is HomeEvent.UpdateFinanceGoal -> {
+                updateFinanceGoal(
+                    roomId = event.roomId,
+                    goalId = event.goalId,
+                    name = event.name,
+                    targetAmount = event.targetAmount,
+                    currency = event.currency,
+                    imageBytes = event.imageBytes,
+                    removeImage = event.removeImage
+                )
+            }
+
+            is HomeEvent.DeleteFinanceGoal -> {
+                launch {
+                    planRepository.deleteRoomFinanceGoal(event.roomId, event.goalId)
+                }
+            }
+
+            is HomeEvent.CreateFinanceItem -> {
+                launch {
+                    planRepository.createRoomFinanceItem(
+                        roomId = event.roomId,
+                        request = CreateRoomFinanceItemRequest(
+                            category = event.category,
+                            title = event.title,
+                            quantity = event.quantity,
+                            unit = event.unit,
+                            estimatedValue = event.estimatedValue,
+                            currency = event.currency,
+                            note = event.note,
+                            colorHex = event.colorHex
+                        )
+                    )
+                }
+            }
+
+            is HomeEvent.UpdateFinanceItem -> {
+                launch {
+                    planRepository.updateRoomFinanceItem(
+                        roomId = event.roomId,
+                        itemId = event.itemId,
+                        request = UpdateRoomFinanceItemRequest(
+                            category = event.category,
+                            title = event.title,
+                            quantity = event.quantity,
+                            unit = event.unit,
+                            estimatedValue = event.estimatedValue,
+                            currency = event.currency,
+                            note = event.note,
+                            colorHex = event.colorHex
+                        )
+                    )
+                }
+            }
+
+            is HomeEvent.AddToFinanceItem -> {
+                launch {
+                    val item = event.item
+                    planRepository.updateRoomFinanceItem(
+                        roomId = item.roomId,
+                        itemId = item.id,
+                        request = UpdateRoomFinanceItemRequest(
+                            category = item.category,
+                            title = item.title,
+                            quantity = item.quantity + event.addedQuantity,
+                            unit = item.unit,
+                            estimatedValue = event.newEstimatedValue,
+                            currency = item.currency,
+                            note = event.note ?: item.note,
+                            colorHex = item.colorHex
+                        )
+                    )
+                }
+            }
+
+            is HomeEvent.DeleteFinanceItem -> {
+                launch {
+                    planRepository.deleteRoomFinanceItem(event.roomId, event.itemId)
+                }
+            }
+
+            is HomeEvent.EstimateAllFinanceValues -> {
+                estimateAllFinanceValues()
+            }
+
+            is HomeEvent.UpgradeToPremiumFromGoals -> {
                 setEffect(HomeEffect.NavigateToPremium)
             }
         }
@@ -983,6 +1182,182 @@ class HomeViewModel(
                         com.yusufteker.planora.core.snackbar.SnackbarType.ERROR
                     )
                 }
+            }
+        }
+    }
+
+    /**
+     * Fetches shared calendar tasks for each user ID in [userIds] and merges them into state.
+     *
+     * @param userIds Set of shared user IDs whose calendar tasks should be loaded.
+     */
+    private fun fetchSharedTasksForUsers(userIds: Set<Int>) {
+        if (userIds.isEmpty()) return
+        val now = getCurrentTimeMs()
+        val oneYear = 86400000L * 365
+        userIds.forEach { userId ->
+            launch {
+                val result = planRepository.fetchSharedTasks(userId, now - oneYear, now + oneYear)
+                result.onSuccess { tasks ->
+                    setState {
+                        val newMap = sharedTasksByUser.toMutableMap()
+                        newMap[userId] = tasks
+                        copy(
+                            sharedTasksByUser = newMap,
+                            upcomingTasks = getFilteredTasks(
+                                sharedTasksMap = newMap,
+                                selectedUsers = selectedSharedUserIds,
+                                isIncludeMy = isMyTasksSelected
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Fetches personal finance goals/items and all joined rooms' finance goals/items in parallel.
+     */
+    private fun refreshAllFinanceData() {
+        launch {
+            setState { copy(isFinanceLoading = true) }
+            try {
+                val roomIds = (listOf(PERSONAL_FINANCE_ROOM_ID) + state.value.planRooms.keys).distinct()
+                coroutineScope {
+                    roomIds.flatMap { rid ->
+                        listOf(
+                            async { planRepository.fetchRoomFinanceGoals(rid) },
+                            async { planRepository.fetchRoomFinanceItems(rid) }
+                        )
+                    }.awaitAll()
+                }
+            } catch (e: Exception) {
+                Napier.w("HomeViewModel.refreshAllFinanceData failed: ${e.message}")
+            } finally {
+                setState { copy(isFinanceLoading = false) }
+            }
+        }
+    }
+
+    /**
+     * Creates a personal or shared room finance goal and uploads its optional cover image.
+     */
+    private fun createFinanceGoal(
+        roomId: String,
+        name: String,
+        targetAmount: Double?,
+        currency: String,
+        imageBytes: ByteArray?
+    ) {
+        launch {
+            val uploadKey = "${roomId}::${name.trim().lowercase()}"
+            if (imageBytes != null) {
+                setState { copy(uploadingFinanceGoalKeys = uploadingFinanceGoalKeys + uploadKey) }
+            }
+            try {
+                val result = planRepository.createRoomFinanceGoal(
+                    roomId = roomId,
+                    request = CreateRoomFinanceGoalRequest(
+                        name = name,
+                        targetAmount = targetAmount,
+                        currency = currency
+                    )
+                )
+                result.onSuccess { created ->
+                    if (imageBytes != null) {
+                        planRepository.uploadRoomFinanceGoalImage(roomId, created.id, imageBytes)
+                    }
+                }
+            } finally {
+                if (imageBytes != null) {
+                    setState { copy(uploadingFinanceGoalKeys = uploadingFinanceGoalKeys - uploadKey) }
+                }
+            }
+        }
+    }
+
+    /**
+     * Updates a personal or shared room finance goal and optionally uploads or removes its cover image.
+     */
+    private fun updateFinanceGoal(
+        roomId: String,
+        goalId: String,
+        name: String,
+        targetAmount: Double?,
+        currency: String,
+        imageBytes: ByteArray?,
+        removeImage: Boolean
+    ) {
+        launch {
+            val uploadKey = "${roomId}::${name.trim().lowercase()}"
+            if (imageBytes != null) {
+                setState { copy(uploadingFinanceGoalKeys = uploadingFinanceGoalKeys + uploadKey) }
+            }
+            try {
+                val result = planRepository.updateRoomFinanceGoal(
+                    roomId = roomId,
+                    goalId = goalId,
+                    request = UpdateRoomFinanceGoalRequest(
+                        name = name,
+                        targetAmount = targetAmount,
+                        currency = currency
+                    )
+                )
+                result.onSuccess {
+                    if (imageBytes != null) {
+                        planRepository.uploadRoomFinanceGoalImage(roomId, goalId, imageBytes)
+                    } else if (removeImage) {
+                        planRepository.deleteRoomFinanceGoalImage(roomId, goalId)
+                    }
+                }
+            } finally {
+                if (imageBytes != null) {
+                    setState { copy(uploadingFinanceGoalKeys = uploadingFinanceGoalKeys - uploadKey) }
+                }
+            }
+        }
+    }
+
+    /**
+     * Triggers on-demand AI live market valuation across personal and shared room finance scopes
+     * that currently contain assets.
+     */
+    private fun estimateAllFinanceValues() {
+        if (state.value.isFinanceEstimating) return
+        val scopesWithItems = state.value.financeItems.map { it.roomId }.distinct()
+        if (scopesWithItems.isEmpty()) return
+
+        launch {
+            setState { copy(isFinanceEstimating = true) }
+            try {
+                var totalUpdated = 0
+                coroutineScope {
+                    val responses = scopesWithItems.map { rid ->
+                        async { planRepository.estimateRoomFinanceValues(rid) }
+                    }.awaitAll()
+                    responses.forEach { res ->
+                        res.onSuccess { totalUpdated += it.updatedCount }
+                    }
+                }
+                if (totalUpdated > 0) {
+                    showSnackbar(
+                        "$totalUpdated varlığın güncel değeri hesaplandı.",
+                        com.yusufteker.planora.core.snackbar.SnackbarType.SUCCESS
+                    )
+                } else {
+                    showSnackbar(
+                        "Bu kalemler için güncel piyasa fiyatı bulunamadı.",
+                        com.yusufteker.planora.core.snackbar.SnackbarType.INFO
+                    )
+                }
+            } catch (e: Exception) {
+                showSnackbar(
+                    "Güncel değerler hesaplanamadı.",
+                    com.yusufteker.planora.core.snackbar.SnackbarType.ERROR
+                )
+            } finally {
+                setState { copy(isFinanceEstimating = false) }
             }
         }
     }

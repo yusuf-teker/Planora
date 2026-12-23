@@ -183,10 +183,12 @@ fun HomeTopBar(
             }
 
             // Filter button
-            val isFilterActive = !state.filterOptions.showCompleted ||
+            val isFilterActive = state.viewOption != TimelineViewOption.GOALS && (
+                !state.filterOptions.showCompleted ||
                     !state.filterOptions.showRoomTasks ||
                     !state.filterOptions.showOnlyNextRecurring ||
                     (state.viewOption != TimelineViewOption.TASKS && state.typeFilter != TimelineTypeFilter.ALL)
+                )
 
             IconButton(
                 onClick = { onEvent(HomeEvent.ToggleFilterSheet(true)) },

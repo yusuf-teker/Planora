@@ -41,6 +41,8 @@ import com.yusufteker.planora.feature.home.presentation.components.DateTimePicke
 import com.yusufteker.planora.feature.home.presentation.home.components.calendar.CalendarSection
 import com.yusufteker.planora.feature.home.presentation.home.components.FilterBottomSheetComponent
 import com.yusufteker.planora.feature.home.presentation.home.components.HomeFabMenu
+import com.yusufteker.planora.feature.home.presentation.home.components.HomeGoalActionSheet
+import com.yusufteker.planora.feature.home.presentation.home.components.HomeGoalsSection
 import com.yusufteker.planora.feature.home.presentation.home.components.HomeTopBar
 import com.yusufteker.planora.feature.home.presentation.home.components.ManageQuickPresetsSheet
 import com.yusufteker.planora.feature.home.presentation.home.components.QuickAddEventSheet
@@ -162,6 +164,7 @@ fun HomeScreen(
                 onCreateTask = { viewModel.onEvent(HomeEvent.CreateTaskClicked) },
                 onCreateEvent = { viewModel.onEvent(HomeEvent.CreateEventClicked) },
                 onQuickAddTemplates = { viewModel.onEvent(HomeEvent.OpenManageQuickPresets) },
+                onGoalAction = { viewModel.onEvent(HomeEvent.OpenGoalActionSheet) },
                 modifier = Modifier.padding(bottom = 84.dp)
             )
         }
@@ -185,16 +188,18 @@ fun HomeScreen(
                     onSearchClick = { rootNavigator.navigate(Screen.GlobalSearch) }
                 )
 
-                // Shared Users row
-                SharedUserChipRow(
-                    accessibleUsers = state.accessibleUsers,
-                    selectedUserIds = state.selectedSharedUserIds,
-                    isMyTasksSelected = state.isMyTasksSelected,
-                    currentUserAvatarId = state.currentUserAvatarId,
-                    currentUserProfileImageUrl = state.currentUserProfileImageUrl,
-                    onToggleMyUser = { viewModel.onEvent(HomeEvent.ToggleMyUser) },
-                    onToggleUser = { viewModel.onEvent(HomeEvent.ToggleSharedUser(it)) }
-                )
+                // Shared Users row (hidden in Goals mode since goals are private + shared rooms)
+                if (state.viewOption != TimelineViewOption.GOALS) {
+                    SharedUserChipRow(
+                        accessibleUsers = state.accessibleUsers,
+                        selectedUserIds = state.selectedSharedUserIds,
+                        isMyTasksSelected = state.isMyTasksSelected,
+                        currentUserAvatarId = state.currentUserAvatarId,
+                        currentUserProfileImageUrl = state.currentUserProfileImageUrl,
+                        onToggleMyUser = { viewModel.onEvent(HomeEvent.ToggleMyUser) },
+                        onToggleUser = { viewModel.onEvent(HomeEvent.ToggleSharedUser(it)) }
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(4.dp))
 
@@ -230,6 +235,42 @@ fun HomeScreen(
                             onTaskTogglePin = { taskId, isPinned -> viewModel.onEvent(HomeEvent.ToggleTaskPin(taskId, isPinned)) },
                             onTaskChangePriority = { task, newPriority -> viewModel.onEvent(HomeEvent.ChangeTaskPriority(task, newPriority)) },
                             onMoveTaskOrder = { task, isUp -> viewModel.onEvent(HomeEvent.MoveTaskOrder(task, isUp)) },
+                            modifier = Modifier.weight(1f).fillMaxWidth()
+                        )
+                    }
+                    TimelineViewOption.GOALS -> {
+                        HomeGoalsSection(
+                            isPremium = state.isPremium,
+                            isLoading = state.isFinanceLoading,
+                            isEstimating = state.isFinanceEstimating,
+                            uploadingGoalKeys = state.uploadingFinanceGoalKeys,
+                            goals = state.financeGoals,
+                            items = state.financeItems,
+                            planRooms = state.planRooms,
+                            onUpgradeClick = { viewModel.onEvent(HomeEvent.UpgradeToPremiumFromGoals) },
+                            onEstimateValuesClick = { viewModel.onEvent(HomeEvent.EstimateAllFinanceValues) },
+                            onOpenAddSheet = { viewModel.onEvent(HomeEvent.OpenGoalActionSheet) },
+                            onCreateGoal = { roomId, name, targetAmount, currency, imageBytes ->
+                                viewModel.onEvent(HomeEvent.CreateFinanceGoal(roomId, name, targetAmount, currency, imageBytes))
+                            },
+                            onUpdateGoal = { roomId, goalId, name, targetAmount, currency, imageBytes, removeImage ->
+                                viewModel.onEvent(HomeEvent.UpdateFinanceGoal(roomId, goalId, name, targetAmount, currency, imageBytes, removeImage))
+                            },
+                            onDeleteGoal = { roomId, goalId ->
+                                viewModel.onEvent(HomeEvent.DeleteFinanceGoal(roomId, goalId))
+                            },
+                            onCreateItem = { roomId, category, title, quantity, unit, estimatedValue, currency, note, colorHex ->
+                                viewModel.onEvent(HomeEvent.CreateFinanceItem(roomId, category, title, quantity, unit, estimatedValue, currency, note, colorHex))
+                            },
+                            onUpdateItem = { roomId, itemId, category, title, quantity, unit, estimatedValue, currency, note, colorHex ->
+                                viewModel.onEvent(HomeEvent.UpdateFinanceItem(roomId, itemId, category, title, quantity, unit, estimatedValue, currency, note, colorHex))
+                            },
+                            onAddToItem = { item, addedQty, newEstValue, note ->
+                                viewModel.onEvent(HomeEvent.AddToFinanceItem(item, addedQty, newEstValue, note))
+                            },
+                            onDeleteItem = { roomId, itemId ->
+                                viewModel.onEvent(HomeEvent.DeleteFinanceItem(roomId, itemId))
+                            },
                             modifier = Modifier.weight(1f).fillMaxWidth()
                         )
                     }
@@ -335,6 +376,23 @@ fun HomeScreen(
             onDeletePreset = { id -> viewModel.onEvent(HomeEvent.DeleteQuickPreset(id)) },
             onPinSuggested = { suggested -> viewModel.onEvent(HomeEvent.PinSuggestedPreset(suggested)) },
             onDismiss = { viewModel.onEvent(HomeEvent.DismissManageQuickPresets) }
+        )
+    }
+
+    if (state.isGoalActionSheetVisible) {
+        HomeGoalActionSheet(
+            goals = state.financeGoals,
+            items = state.financeItems,
+            planRooms = state.planRooms,
+            onDismiss = { viewModel.onEvent(HomeEvent.DismissGoalActionSheet) },
+            onCreateGoal = { roomId, name, targetAmount, currency, imageBytes ->
+                viewModel.onEvent(HomeEvent.DismissGoalActionSheet)
+                viewModel.onEvent(HomeEvent.CreateFinanceGoal(roomId, name, targetAmount, currency, imageBytes))
+            },
+            onCreateItem = { roomId, category, title, quantity, unit, estimatedValue, currency, note, colorHex ->
+                viewModel.onEvent(HomeEvent.DismissGoalActionSheet)
+                viewModel.onEvent(HomeEvent.CreateFinanceItem(roomId, category, title, quantity, unit, estimatedValue, currency, note, colorHex))
+            }
         )
     }
 

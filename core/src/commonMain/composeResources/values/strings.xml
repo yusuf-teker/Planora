@@ -1178,8 +1178,23 @@
     <string name="room_finance_estimate_error_toast">Could not fetch current prices</string>
     <string name="room_finance_disclaimer">Estimated market data for tracking only, not financial advice.</string>
 
-    <!-- Plan Comparison: Shared Room Finance -->
-    <string name="comparison_feature_room_finance_title">Shared Room Finance &amp; Savings</string>
+    <!-- Plan Comparison: Personal & Room Finance Goals -->
+    <string name="comparison_feature_room_finance_title">Personal &amp; Room Goals &amp; Savings</string>
     <string name="comparison_feature_room_finance_free">Not available</string>
     <string name="comparison_feature_room_finance_pro">Full access — PRO only</string>
+
+    <!-- Home Goals & FAB -->
+    <string name="timeline_option_goals">Goals</string>
+    <string name="action_add_goal">Goal</string>
+    <string name="goals_filter_all">All</string>
+    <string name="goals_filter_personal">Personal</string>
+    <string name="goals_filter_rooms">Rooms</string>
+    <string name="goals_empty_title">No Goals Yet</string>
+    <string name="goals_empty_desc">Track your personal savings and shared room goals together — add a goal or saving to get started.</string>
+    <string name="goals_action_sheet_title">Goals &amp; Savings</string>
+    <string name="goals_action_add_to_goal">Add to Goal</string>
+    <string name="goals_action_new_goal">New Goal</string>
+    <string name="goals_action_select_goal_label">Select Goal</string>
+    <string name="goals_action_scope_label">Goal Scope</string>
+    <string name="goals_action_create_goal_cta">Create Goal</string>
 </resources>

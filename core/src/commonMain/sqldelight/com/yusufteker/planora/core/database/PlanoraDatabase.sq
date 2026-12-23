@@ -477,6 +477,10 @@ SELECT * FROM roomFinanceItemEntity
 WHERE roomId = :roomId
 ORDER BY category ASC, updatedAt DESC;
 
+getAllRoomFinanceItems:
+SELECT * FROM roomFinanceItemEntity
+ORDER BY updatedAt DESC;
+
 getRoomFinanceItemById:
 SELECT * FROM roomFinanceItemEntity WHERE id = :id;
 
@@ -530,6 +534,10 @@ WHERE id = :id;
 getRoomFinanceGoalsByRoom:
 SELECT * FROM roomFinanceGoalEntity
 WHERE roomId = :roomId
+ORDER BY createdAt ASC;
+
+getAllRoomFinanceGoals:
+SELECT * FROM roomFinanceGoalEntity
 ORDER BY createdAt ASC;
 
 getRoomFinanceGoalById:

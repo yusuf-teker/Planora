@@ -15,7 +15,7 @@ import org.jetbrains.exposed.sql.ReferenceOption
  */
 object RoomFinanceGoalsTable : IdTable<String>("room_finance_goals") {
     override val id: Column<EntityID<String>> = varchar("id", 100).entityId()
-    val roomId = varchar("room_id", 100).references(PlanRoomsTable.id, onDelete = ReferenceOption.CASCADE)
+    val roomId = varchar("room_id", 100).references(PlanRoomsTable.id, onDelete = ReferenceOption.CASCADE).nullable()
     val name = varchar("name", 100)
     val targetAmount = double("target_amount").nullable()
     val currency = varchar("currency", 10).default("TRY")
@@ -51,7 +51,7 @@ class RoomFinanceGoalEntity(id: EntityID<String>) : Entity<String>(id) {
  */
 object RoomFinanceItemsTable : IdTable<String>("room_finance_items") {
     override val id: Column<EntityID<String>> = varchar("id", 100).entityId()
-    val roomId = varchar("room_id", 100).references(PlanRoomsTable.id, onDelete = ReferenceOption.CASCADE)
+    val roomId = varchar("room_id", 100).references(PlanRoomsTable.id, onDelete = ReferenceOption.CASCADE).nullable()
     val category = varchar("category", 100)
     val title = varchar("title", 150)
     val quantity = double("quantity").default(0.0)

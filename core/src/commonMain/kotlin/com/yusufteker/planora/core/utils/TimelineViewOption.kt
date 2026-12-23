@@ -6,9 +6,11 @@ package com.yusufteker.planora.core.utils
  * - [DATE]: Günlük/zamana bağlı ajanda akışı.
  * - [CALENDAR]: Aylık takvim ve seçili günün programı.
  * - [TASKS]: Görev ve to-do odaklı çalışma alanı.
+ * - [GOALS]: Bireysel ve ortak oda finans/birikim hedefleri.
  */
 enum class TimelineViewOption {
     DATE,
     CALENDAR,
-    TASKS
+    TASKS,
+    GOALS
 }

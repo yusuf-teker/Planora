@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,9 +34,12 @@ import org.jetbrains.compose.resources.stringResource
 import com.yusufteker.planora.core.theme.PlanoraColors
 import planora.core.generated.resources.Res
 import planora.core.generated.resources.action_add_event
+import planora.core.generated.resources.action_add_goal
 import planora.core.generated.resources.action_add_task
 import planora.core.generated.resources.quick_add_bar_title
 import planora.core.generated.resources.task_ic
+
+private val GoalFabColor = androidx.compose.ui.graphics.Color(0xFF16A34A)
 
 @Composable
 fun HomeFabMenu(
@@ -44,6 +48,7 @@ fun HomeFabMenu(
     onCreateTask: () -> Unit,
     onCreateEvent: () -> Unit,
     onQuickAddTemplates: () -> Unit = {},
+    onGoalAction: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(horizontalAlignment = Alignment.End, modifier = modifier) {
@@ -58,6 +63,41 @@ fun HomeFabMenu(
                 horizontalAlignment = Alignment.End,
                 modifier = Modifier.padding(bottom = 16.dp)
             ) {
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.padding(end = 8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.action_add_goal),
+                            modifier = Modifier.padding(
+                                horizontal = 8.dp,
+                                vertical = 4.dp
+                            ),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+
+                    SmallFloatingActionButton(
+                        onClick = {
+                            onExpandedChange(false)
+                            onGoalAction()
+                        },
+                        containerColor = GoalFabColor,
+                        contentColor = androidx.compose.ui.graphics.Color.White,
+                        shape = androidx.compose.foundation.shape.CircleShape
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Flag,
+                            contentDescription = stringResource(Res.string.action_add_goal)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
 
