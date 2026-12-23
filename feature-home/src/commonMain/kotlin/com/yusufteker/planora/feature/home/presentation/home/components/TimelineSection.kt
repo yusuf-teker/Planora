@@ -62,7 +62,7 @@ import planora.core.generated.resources.timeline_today_clear_title
 
 /**
  * Chronological Home Timeline ("Akış") anchored around Today:
- * 1. Incomplete Overdue tasks (when present).
+ * 1. Collapsible Overdue incomplete tasks header (collapsed by default so Today is immediately visible).
  * 2. Calm status banner if Today or the next 30 days have no scheduled items.
  * 3. Near upcoming days (0..30 days) sorted nearest-first with relative countdown badges.
  * 4. Collapsible Far Future section (30+ days, collapsed by default) showing the nearest item date.
@@ -95,12 +95,10 @@ fun TimelineSection(
         return
     }
 
-    val timeZone = remember { TimeZone.currentSystemDefault() }
-    val todayDate = remember {
-        Instant.fromEpochMilliseconds(getCurrentTimeMs()).toLocalDateTime(timeZone).date
-    }
+    val timeZone = TimeZone.currentSystemDefault()
+    val todayDate = Instant.fromEpochMilliseconds(getCurrentTimeMs()).toLocalDateTime(timeZone).date
 
-    val partitioned = remember(scheduledTasks, todayDate) {
+    val partitioned = remember(scheduledTasks, todayDate, timeZone) {
         partitionTimelineTasks(
             tasks = scheduledTasks,
             todayDate = todayDate,
@@ -111,7 +109,7 @@ fun TimelineSection(
     val myTaskIds = remember(state.allFetchedTasks) { state.allFetchedTasks.map { it.id }.toHashSet() }
     val listState = rememberLazyListState()
 
-    var isOverdueExpanded by rememberSaveable { mutableStateOf(partitioned.overdueTasks.size <= 3) }
+    var isOverdueExpanded by rememberSaveable { mutableStateOf(false) }
     var isFarFutureExpanded by rememberSaveable { mutableStateOf(false) }
     var isPastExpanded by rememberSaveable { mutableStateOf(false) }
 

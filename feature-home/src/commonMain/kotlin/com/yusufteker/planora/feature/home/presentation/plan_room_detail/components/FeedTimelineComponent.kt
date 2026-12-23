@@ -63,12 +63,10 @@ fun FeedTimelineComponent(
     onToggleTaskStatus: ((TaskDto) -> Unit)? = null
 ) {
     val listState = rememberLazyListState()
-    val timeZone = remember { TimeZone.currentSystemDefault() }
-    val todayDate = remember {
-        Instant.fromEpochMilliseconds(getCurrentTimeMs()).toLocalDateTime(timeZone).date
-    }
+    val timeZone = TimeZone.currentSystemDefault()
+    val todayDate = Instant.fromEpochMilliseconds(getCurrentTimeMs()).toLocalDateTime(timeZone).date
 
-    val partitioned = remember(tasks, todayDate) {
+    val partitioned = remember(tasks, todayDate, timeZone) {
         partitionTimelineTasks(
             tasks = tasks,
             todayDate = todayDate,
@@ -76,7 +74,7 @@ fun FeedTimelineComponent(
         )
     }
 
-    var isOverdueExpanded by rememberSaveable { mutableStateOf(partitioned.overdueTasks.size <= 3) }
+    var isOverdueExpanded by rememberSaveable { mutableStateOf(false) }
     var isFarFutureExpanded by rememberSaveable { mutableStateOf(false) }
     var isPastExpanded by rememberSaveable { mutableStateOf(false) }
 
